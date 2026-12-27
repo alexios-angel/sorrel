@@ -1,0 +1,22 @@
+# The programs that Sorrel is compared with. They run only in this image, and Sorrel never calls
+# them. The script `build` makes it.
+#
+# Each one is built twice: `best` for the processor that builds the image, and `small` for any
+# x86-64 processor, which is how a cheap or old machine is imitated.
+FROM docker.io/library/gcc:15 AS build
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake m4 > /dev/null
+WORKDIR /src
+COPY *.tar.* ./
+RUN for file in *.tar.*; do tar xf "$file" && rm "$file"; done
+COPY libraries.sh ./
+# GMP's configure script doesn't know every new processor. Skylake's code runs on all that have
+# AVX2 and ADX.
+RUN sh -ex libraries.sh best skylake-pc-linux-gnu -march=native
+RUN sh -ex libraries.sh small x86_64-pc-linux-gnu -march=x86-64
+COPY flint.c symengine.cpp programs.sh ./
+RUN sh -ex programs.sh best -march=native && sh -ex programs.sh small -march=x86-64
+
+FROM docker.io/library/python:3.14-slim
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends pari-gp > /dev/null
+RUN pip install --quiet --root-user-action=ignore python-flint==0.9.0 numpy==2.5.5
+COPY --from=build /judges /judges

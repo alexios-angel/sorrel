@@ -24,12 +24,16 @@ filterwarnings = ["error"]
 
 [tool.ruff]
 line-length = 100
+# Programs without an ending in their names.
+extend-include = ["bench"]
 
 [tool.ruff.lint]
 select = ["ANN", "ARG", "B", "C90", "D1", "E", "F", "I", "PTH", "RUF", "SIM", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN", "ARG", "D"]
+# Every question gets the random numbers, whether it needs them or not.
+"benchmarks/questions.py" = ["ARG005"]
 
 [tool.maturin]
 manifest-path = "crates/sorrel-py/Cargo.toml"

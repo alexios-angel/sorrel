@@ -1,0 +1,202 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# ///
+"""Times Sorrel against FLINT, python-flint and SymEngine on the same questions.
+
+Every benchmark runs in two settings: `best`, with everything that this processor can do, and
+`small`, which imitates a cheap machine: code for any x86-64 processor, one thread, and 512 MB.
+Both sides run in the same container, take turns, and the best time counts.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "benchmarks"))
+
+import questions  # noqa: E402
+
+TARGET = ROOT / "target"
+MARCH = {"best": "x86-64-v3", "small": "x86-64"}
+MEMORY = {"best": "3g", "small": "512m"}
+JUDGES = {questions.CALLS: "python-flint", questions.EXPRESSIONS: "symengine"}
+# A judge's time is matched when Sorrel needs at most this many times as long.
+LEVELS = [(1.1, "level"), (2.0, "close")]
+
+
+def run(command: list[str], **more: str) -> None:
+    """Run a command, and stop when it fails."""
+    subprocess.run(command, cwd=ROOT, check=True, env=os.environ | more)
+
+
+def build(setting: str, areas: set[str]) -> None:
+    """Build Sorrel's program and its Python package for this setting."""
+    flags = {"RUSTFLAGS": f"-C target-cpu={MARCH[setting]}"}
+    folder = str(TARGET / f"bench-{setting}")
+    if areas - {questions.CALLS}:
+        command = ["cargo", "build", "--locked", "--release", "-q", "-p", "sorrel-bench"]
+        run([*command, "--target-dir", folder], **flags)
+    if questions.CALLS in areas:
+        wheels = TARGET / f"bench-{setting}" / "wheels"
+        run(["uvx", "-q", "maturin", "build", "--locked", "--release", "-q", "--target-dir", folder,
+             "--out", str(wheels)], **flags)  # fmt: skip
+        newest = max(wheels.glob("*.whl"), key=lambda path: path.stat().st_mtime)
+        run(["uv", "pip", "install", "-q", "--no-deps", "--reinstall", "--target",
+             str(TARGET / f"bench-{setting}" / "python"), str(newest)])  # fmt: skip
+
+
+def write_questions(chosen: list[questions.Benchmark]) -> None:
+    """Make the files with the questions. They never change, so an existing one is right."""
+    folder = TARGET / "questions"
+    folder.mkdir(parents=True, exist_ok=True)
+    for benchmark in chosen:
+        path = folder / benchmark.name
+        if not path.exists():
+            unfinished = path.with_name(path.name + ".part")
+            unfinished.write_bytes(questions.as_file(benchmark))
+            unfinished.rename(path)
+
+
+def measure(
+    setting: str, chosen: list[questions.Benchmark], rounds: int, seconds: float
+) -> Iterator[dict[str, dict[str, object]]]:
+    """Run the questions in the container, which has the judges and no network."""
+    asked = [f"{JUDGES.get(b.area, 'flint')}:{b.name}" for b in chosen]
+    folder = TARGET / f"bench-{setting}"
+    (folder / "python").mkdir(parents=True, exist_ok=True)
+    (folder / "release").mkdir(parents=True, exist_ok=True)
+    mounts = {
+        ROOT / "benchmarks": "/benchmarks",
+        TARGET / "questions": "/questions",
+        folder / "release": f"/sorrel/bin/{setting}",
+        folder / "python": "/sorrel/python",
+    }
+    command = ["podman", "run", "--rm", "--network=none", f"--memory={MEMORY[setting]}",
+               f"--memory-swap={MEMORY[setting]}", "--env=PYTHONPATH=/sorrel/python",
+               *(f"--volume={source}:{place}:ro" for source, place in mounts.items()),
+               "sorrel-judges", "python3", "/benchmarks/inside.py", setting,
+               f"--rounds={rounds}", f"--seconds={seconds}", *asked]  # fmt: skip
+    # podman leaves an empty file behind where it runs when the memory was not enough.
+    process = subprocess.Popen(command, cwd=TARGET, stdout=subprocess.PIPE, text=True)
+    assert process.stdout
+    for line in process.stdout:
+        yield json.loads(line)
+    if process.wait():
+        sys.exit("bench: the container failed")
+
+
+def agree(ours: str, theirs: str) -> bool:
+    """Whether two answers are the same, or, for real numbers, whether their intervals meet."""
+    ball = re.compile(r"\[(\S+) \+/- (\S+)\]")
+    a, b = ball.fullmatch(ours), ball.fullmatch(theirs)
+    if not a or not b:
+        return ours == theirs
+    from fractions import Fraction
+
+    middle, radius = ([Fraction(m[k]) for m in (a, b)] for k in (1, 2))
+    # A huge radius would always agree, and be worth nothing.
+    return abs(middle[0] - middle[1]) <= sum(radius) and radius[0] <= 1000 * radius[1]
+
+
+def time_text(seconds: float) -> str:
+    """A time with three digits and a unit."""
+    for unit, name in ((1, "s"), (1e-3, "ms"), (1e-6, "µs")):
+        if seconds >= unit:
+            return f"{seconds / unit:.3g} {name}"
+    return f"{seconds * 1e9:.3g} ns"
+
+
+def cells(result: dict[str, dict[str, object]]) -> tuple[list[str], float | None, bool]:
+    """The table's columns for one benchmark, the ratio of times, and whether an answer is wrong."""
+    ours, theirs = result["sorrel"], result["judge"]
+    texts = [str(x["error"]) if "error" in x else time_text(float(str(x["seconds"])))
+             for x in (theirs, ours)]  # fmt: skip
+    memory = [
+        "-" if "error" in x else f"{int(str(x['memory'])) / 1024:.1f}" for x in (theirs, ours)
+    ]
+    if "error" in ours:
+        return [*texts, "-", *memory], None, False
+    if "error" in theirs:
+        return [*texts, "judge failed", *memory], 0.0, False
+    ratio = float(str(ours["seconds"])) / float(str(theirs["seconds"]))
+    if not agree(str(ours["answer"]), str(theirs["answer"])):
+        return [*texts, "WRONG", *memory], None, True
+    return [*texts, f"{ratio:.2f}", *memory], ratio, False
+
+
+def level(ratios: list[float | None]) -> str:
+    """The level of an area is that of its slowest benchmark."""
+    if None in ratios:
+        return "unfinished"
+    slowest = max(ratio for ratio in ratios if ratio is not None)
+    return next((name for limit, name in LEVELS if slowest <= limit), "correct")
+
+
+def report(setting: str, chosen: list[questions.Benchmark], rounds: int, seconds: float) -> bool:
+    """Print the table for one setting. Says whether every answer was right."""
+    print(f"\n## {setting}: {MARCH[setting]}, one thread, {MEMORY[setting]}\n")
+    print("| Benchmark | Judge | Sorrel | Times as long | Judge MB | Sorrel MB |")
+    print("|---|---|---|---|---|---|")
+    ratios: dict[str, list[float | None]] = {}
+    is_right = True
+    area = ""
+    for benchmark, result in zip(chosen, measure(setting, chosen, rounds, seconds), strict=True):
+        if benchmark.area != area:
+            area = benchmark.area
+            print(f"| **{area}** | | | | | |")
+        columns, ratio, is_wrong = cells(result)
+        ratios.setdefault(area, []).append(ratio)
+        is_right &= not is_wrong
+        print(f"| {benchmark.name} | {' | '.join(columns)} |", flush=True)
+    print("\n| Area | Level | Slowest | At most twice the judge's time |")
+    print("|---|---|---|---|")
+    for area, numbers in ratios.items():
+        known = [x for x in numbers if x is not None]
+        slowest = f"{max(known):.2f}" if known else "-"
+        close = sum(x <= 2 for x in known)
+        print(f"| {area} | {level(numbers)} | {slowest} | {close} of {len(numbers)} |")
+    for title, areas in (("All", {*questions.FIRST_AREAS, *questions.SECOND_AREAS}),
+                         ("Second half", set(questions.SECOND_AREAS))):  # fmt: skip
+        numbers = [x for area in areas for x in ratios.get(area, [])]
+        if numbers:
+            close = sum(x is not None and x <= 2 for x in numbers)
+            print(f"\n{title}: {close} of {len(numbers)} take at most twice the judge's time.")
+    return is_right
+
+
+def main() -> None:
+    """Choose, build, measure and print."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("names", nargs="*", help="only benchmarks whose name or area has this text")
+    parser.add_argument("--setting", choices=["best", "small"], help="only this setting")
+    parser.add_argument("--rounds", type=int, default=3, help="how many turns each side gets")
+    parser.add_argument("--seconds", type=float, default=0.1, help="how long one turn repeats")
+    parser.add_argument("--list", action="store_true", help="only print the names")
+    parser.add_argument("--no-build", action="store_true", help="use what is built already")
+    options = parser.parse_args()
+    names = options.names or [""]
+    chosen = [b for b in questions.BENCHMARKS if any(n in b.name or n in b.area for n in names)]
+    if options.list or not chosen:
+        print("\n".join(f"{b.area}: {b.name}" for b in chosen) or "no such benchmark")
+        return
+    if subprocess.run(["podman", "image", "exists", "sorrel-judges"]).returncode:
+        run([str(ROOT / "benchmarks/judges/build")])
+    write_questions(chosen)
+    is_right = True
+    for setting in [options.setting] if options.setting else ["best", "small"]:
+        if not options.no_build:
+            build(setting, {b.area for b in chosen})
+        is_right &= report(setting, chosen, options.rounds, options.seconds)
+    if not is_right:
+        sys.exit("\nbench: a WRONG answer")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+#!/bin/sh -e
+# Fetches the sources of the judges, checks them, and builds the image. It needs podman and gh, and
+# about half an hour the first time.
+cd "$(dirname "$0")"
+here=$PWD
+sources=../../target/judges
+mkdir -p $sources
+
+from_gnu() {
+    [ -f "$sources/$2" ] || curl -sSf -o "$sources/$2" "https://ftp.gnu.org/gnu/$1/$2"
+}
+from_github() {
+    [ -f "$sources/$3" ] || gh release download "$2" --repo "$1" --pattern "$3" --dir $sources
+}
+
+from_gnu gmp gmp-6.3.0.tar.xz
+from_gnu mpfr mpfr-4.2.2.tar.xz
+from_github flintlib/flint v3.6.0 flint-3.6.0.tar.xz
+from_github symengine/symengine v0.16.1 symengine-0.16.1.tar.gz
+cd $sources
+sha256sum --check --quiet "$here/sources.sha256"
+cp "$here"/Containerfile "$here"/*.sh "$here"/*.c "$here"/*.cpp .
+podman build --memory=3g --memory-swap=3g --quiet --tag sorrel-judges "$@" .

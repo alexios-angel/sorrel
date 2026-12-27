@@ -13,7 +13,7 @@
   licence. The file keeps their copyright lines and says what was changed, and `NOTICE` gets a line.
   From programs that are only under the GPL, such as PARI and Sage, take ideas but no code.
 - FLINT, PARI and others are for tests and comparisons. Sorrel never calls one.
-- The benchmarks in `bench/` are fixed. Add new ones, but never change or remove one.
+- The benchmarks in `benchmarks/questions.py` are fixed. Add new ones, but never change or remove one.
 - Change the README when a command or its behaviour changes.
 
 ## Commits
