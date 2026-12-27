@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Which other crates of Sorrel each one may use directly. A new arrow has to be added here.
 USES = {
     "sorrel-base": "",
+    "sorrel-word": "base",
     "sorrel-py": "base",
 }
 
