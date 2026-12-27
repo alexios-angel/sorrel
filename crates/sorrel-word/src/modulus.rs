@@ -296,7 +296,8 @@ impl Modulus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{MODULI, Random};
+    use crate::testing::{MODULI, residues};
+    use sorrel_base::Random;
 
     fn wide(a: u64, b: u64) -> u128 {
         u128::from(a) * u128::from(b)
@@ -387,8 +388,8 @@ mod tests {
         let mut random = Random::new(3);
         for m in moduli() {
             for length in [0, 1, 2, 3, 31, 64, 65, 200, 1000] {
-                let a = random.residues(length, m.value, length < 200);
-                let b = random.residues(length, m.value, length < 100 || length == 1000);
+                let a = residues(&mut random, length, m.value, length < 200);
+                let b = residues(&mut random, length, m.value, length < 100 || length == 1000);
                 check_lists(&m, &a, &b, random.word() % m.value);
             }
         }

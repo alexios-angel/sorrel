@@ -477,12 +477,13 @@ fn signed<const WORDS: usize>(number: [u64; WORDS]) -> (bool, [u64; WORDS]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{MODULI, Random};
+    use crate::testing::{MODULI, residues};
     use crate::transform::{Float, Whole};
+    use sorrel_base::Random;
 
     fn check_mod<A: Arithmetic>(random: &mut Random, m: &Modulus, (la, lb): (usize, usize)) {
         let n = m.value();
-        let (a, b) = (random.residues(la, n, lb % 2 == 0), random.residues(lb, n, la > 100));
+        let (a, b) = (residues(random, la, n, lb % 2 == 0), residues(random, lb, n, la > 100));
         let mut slow = vec![0; la + lb - 1];
         for (i, &x) in a.iter().enumerate() {
             m.add_multiple(&mut slow[i..i + lb], x, &b);

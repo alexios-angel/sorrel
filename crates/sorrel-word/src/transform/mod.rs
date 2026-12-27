@@ -434,7 +434,8 @@ impl<A: Arithmetic> Table<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Random;
+    use crate::testing::residues;
+    use sorrel_base::Random;
 
     /// The product of two polynomials through the transform.
     fn product<A: Arithmetic>(table: &Table<A>, points: usize, a: &[u64], b: &[u64]) -> Vec<u64> {
@@ -461,7 +462,7 @@ mod tests {
         let points = length(m + n - 1);
         for prime in A::PRIMES {
             let (a, b) =
-                (random.residues(m, prime, is_extreme), random.residues(n, prime, is_extreme));
+                (residues(random, m, prime, is_extreme), residues(random, n, prime, is_extreme));
             let table = Table::<A>::new(prime, points);
             let mut slow = vec![0; points];
             for (i, &x) in a.iter().enumerate() {
