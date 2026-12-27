@@ -1,0 +1,14 @@
+Sorrel
+Copyright 2026 Alexios Angel and the Sorrel authors
+
+Sorrel is free software: you can redistribute it and/or modify it under the terms of the GNU Lesser
+General Public License (LGPL) as published by the Free Software Foundation; either version 3 of the
+License, or (at your option) any later version. See COPYING.LESSER and COPYING.
+
+A file with code from another project keeps that project's copyright lines and says what was changed.
+These are the files, and where their code comes from:
+
+  crates/sorrel-base/src/limits.rs    Zorn, crates/zorn-sat/src/budget.rs
+                                      (Apache-2.0 WITH LLVM-exception)
+  tests/test_crates.py                Zorn, tests/test_crates.py
+                                      (Apache-2.0 WITH LLVM-exception)

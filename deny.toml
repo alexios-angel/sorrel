@@ -1,0 +1,30 @@
+# What a crate from outside may be, read by cargo-deny. Whether one builds or links C is checked in
+# tests/test_crates.py.
+
+[graph]
+all-features = true
+
+[licenses]
+# Permissive licences, and the one that Sorrel has itself. The GPL is not among them, because then
+# all of Sorrel would have to be under it.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "LGPL-3.0-or-later",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

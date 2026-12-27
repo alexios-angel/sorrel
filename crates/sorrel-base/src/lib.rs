@@ -1,0 +1,8 @@
+//! What all of Sorrel shares: errors, and limits on time, memory and threads.
+#![forbid(unsafe_code)]
+
+mod error;
+mod limits;
+
+pub use error::{Error, Result};
+pub use limits::{Interrupt, Limits, Room, Stop};
