@@ -106,6 +106,15 @@ name = "sorrel-base"
 version = "0.1.0"
 
 [[package]]
+name = "sorrel-bench"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-int",
+ "sorrel-word",
+]
+
+[[package]]
 name = "sorrel-int"
 version = "0.1.0"
 dependencies = [

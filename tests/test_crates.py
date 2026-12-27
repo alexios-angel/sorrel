@@ -17,6 +17,7 @@ USES = {
     "sorrel-word": "base",
     "sorrel-int": "base word",
     "sorrel-py": "base",
+    "sorrel-bench": "base word int",
 }
 
 # Files that may contain unsafe code, and why there is no other way.
