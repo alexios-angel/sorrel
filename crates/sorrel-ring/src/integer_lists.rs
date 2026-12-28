@@ -21,8 +21,13 @@ fn small_dot(a: &[i64], b: &[i64]) -> i128 {
     a.iter().zip(b).map(|(&a, &b)| i128::from(a) * i128::from(b)).fold(0, i128::wrapping_add)
 }
 
+/// Up to so many digits for the shorter factor, one long product is faster than the transform of all
+/// coefficients. Measured with 20 to 190 bits, with and without AVX2.
+const PACKED: usize = 330;
+
 /// The product of two polynomials, by one of three methods: one dot product for each coefficient when
-/// one of them is short, the transform when the numbers are small, and one huge product otherwise.
+/// one of them is short, one long product when both together are short or the numbers are long, and the
+/// transform otherwise.
 pub(crate) fn mul_polys(a: &[Integer], b: &[Integer], limits: &Limits) -> Result<Vec<Integer>> {
     let short = a.len().min(b.len());
     if short == 0 {
@@ -40,14 +45,14 @@ pub(crate) fn mul_polys(a: &[Integer], b: &[Integer], limits: &Limits) -> Result
     if short < 8 {
         return by_columns(a, b, Integer::dot, limits);
     }
+    // Each coefficient of the product, its sign, and one bit to spare.
+    let width = bits.0 + bits.1 + short.ilog2() as usize + 3;
     let mut out = Vec::with_capacity(count);
     let each =
         |is_negative: bool, digits: &[u64]| out.push(Integer::from_digits(is_negative, digits));
-    if multiply_integers((a, bits.0), (b, bits.1), limits, each)? {
+    if short * width > 64 * PACKED && multiply_integers((a, bits.0), (b, bits.1), limits, each)? {
         return Ok(out);
     }
-    // Each coefficient of the product, its sign, and one bit to spare.
-    let width = bits.0 + bits.1 + short.ilog2() as usize + 3;
     let product = pack(a, width).multiply(&pack(b, width), limits)?;
     Ok(unpack(&product, width, count))
 }
