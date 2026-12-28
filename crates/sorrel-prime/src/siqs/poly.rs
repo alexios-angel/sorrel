@@ -218,3 +218,44 @@ fn near(base: &Base, shape: &Shape, random: &mut Random, bits: f64) -> usize {
     let first = found.saturating_sub(window / 2).min(shape.pool.len() - window);
     shape.pool[first + random.below(window)]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::base::Found;
+    use super::*;
+    use sorrel_base::Limits;
+
+    const HALF: u32 = 8192;
+
+    /// Each prime divides the values of a polynomial where the sieve looks for it.
+    fn check_roots(base: &Base, family: &Family, poly: &Poly) {
+        for (&p, roots) in base.primes.iter().zip(&poly.roots) {
+            for &root in roots.iter().filter(|&&root| root != u32::MAX) {
+                let x = Integer::from(i64::from(root) - i64::from(HALF));
+                let value = (&family.a * &x + &poly.b * 2) * &x + &poly.c;
+                assert!(root < p && value.checked_quotient(&u64::from(p).into()).is_some(), "{p}");
+            }
+        }
+    }
+
+    /// All polynomials of a family have the right roots, and no two have the same B or opposite
+    /// ones, which would give the same values again.
+    #[test]
+    fn polynomials_of_a_family() {
+        let n = Integer::from(1_000_000_000_000_037u64) * 1_000_000_000_000_091;
+        let Found::Base(base) = Base::build(&n, 250, &Limits::none()).unwrap() else {
+            panic!("a small factor of {n}")
+        };
+        let shape = Shape::new(&base, HALF, 7).unwrap();
+        let family = Family::new(&base, &shape, &mut Random::new(1), &mut HashSet::new()).unwrap();
+        let mut poly = family.first(&base, HALF).unwrap();
+        let mut seen = HashSet::from([poly.b.abs()]);
+        check_roots(&base, &family, &poly);
+        while family.has_more(&poly) {
+            family.next(&base, &mut poly).unwrap();
+            check_roots(&base, &family, &poly);
+            assert!(seen.insert(poly.b.abs()), "{} comes twice", poly.b);
+        }
+        assert_eq!(seen.len(), 1 << (shape.count - 1));
+    }
+}
