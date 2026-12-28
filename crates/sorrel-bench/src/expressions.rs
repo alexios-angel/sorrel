@@ -10,6 +10,10 @@ use std::collections::HashMap;
 const NONE: Limits = Limits::none();
 
 pub fn answer(question: &mut Question, run: &mut Run) -> bool {
+    // Reading an argument takes it out of the question, and the other areas need theirs.
+    if !question.operation.starts_with("expr_") {
+        return false;
+    }
     let given = question.integers(0);
     let result = match question.operation.as_str() {
         "expr_expand_power" => expand_power(&given[0], run),
