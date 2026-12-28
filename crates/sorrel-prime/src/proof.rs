@@ -25,7 +25,8 @@ use sorrel_int::Integer;
 /// Up to how many bits n - 1 is factored completely, which gives a proof unless all the bases of
 /// one of its primes fail. It covers the primes of products of two primes of 60 digits. Proofs of
 /// 12 random primes of 164 to 166 bits took 6 to 141 ms here. Factoring n - 1 for 16 random primes
-/// took up to 2.2 s at 200 bits and up to 50 s at 232 bits, which is too long for a test.
+/// took up to 2.2 s at 200 bits, and at 232 bits up to half a minute, while one of them was not
+/// done after 40 s. That is too long for a test.
 const COMPLETE_BITS: usize = 168;
 
 /// Up to how many bits a proof is tried at all, with the cheap factors of n - 1 and n + 1.
