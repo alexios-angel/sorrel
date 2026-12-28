@@ -130,11 +130,15 @@ impl Limits {
             return Err(Error::Stopped(Stop::Memory));
         }
         let Some((allowed, taken)) = &self.memory else { return Ok(Room(None)) };
-        let fits = |now: usize| now.checked_add(bytes).filter(|sum| sum <= allowed);
-        match taken.fetch_update(Ordering::Relaxed, Ordering::Relaxed, fits) {
-            Ok(_) => Ok(Room(Some((bytes, Arc::clone(taken))))),
-            Err(_) => Err(Error::Stopped(Stop::Memory)),
+        let mut now = taken.load(Ordering::Relaxed);
+        while let Some(sum) = now.checked_add(bytes).filter(|sum| sum <= allowed) {
+            match taken.compare_exchange(now, sum, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Ok(Room(Some((bytes, Arc::clone(taken))))),
+                // Another thread was faster.
+                Err(other) => now = other,
+            }
         }
+        Err(Error::Stopped(Stop::Memory))
     }
 }
 
