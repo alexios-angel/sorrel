@@ -109,13 +109,15 @@ pub fn divisors(n: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
         return Ok(Vec::new());
     }
     let factors = factors_of(&n.abs(), "the divisors", limits)?;
-    let count = factors.iter().map(|&(_, e)| e + 1).product::<u64>();
-    let _room = limits.room(32 * usize::try_from(count).unwrap_or(usize::MAX))?;
+    let count = factors.iter().fold(1, |count: u64, &(_, e)| count.saturating_mul(e + 1));
+    let bytes = usize::try_from(count).unwrap_or(usize::MAX).saturating_mul(32 + n.bits() / 8);
+    let _room = limits.room(bytes)?;
     let mut found = vec![Integer::ONE];
     for (prime, exponent) in factors {
         let so_far = found.clone();
         let mut power = Integer::ONE;
         for _ in 0..exponent {
+            limits.check()?;
             power *= &prime;
             found.extend(so_far.iter().map(|divisor| divisor * &power));
         }
@@ -136,12 +138,31 @@ pub fn primorial(n: u64, is_count: bool, limits: &Limits) -> Result<Integer> {
     if is_count && n == 0 {
         return Err(Error::invalid("the product of no primes"));
     }
-    let bound = if is_count { crate::nth_prime(n, limits)? + 1 } else { n + 1 };
-    let mut product = Integer::ONE;
+    let bound = if is_count { crate::nth_prime(n, limits)? + 1 } else { n.saturating_add(1) };
+    // The product has about 1.45 bits for each number up to the bound.
+    let _room = limits.room(usize::try_from(bound).unwrap_or(usize::MAX))?;
+    let (mut parts, mut word) = (Vec::new(), 1u64);
     for prime in crate::Primes::new(0, bound, limits) {
-        product *= Integer::from(prime?);
+        let prime = prime?;
+        word = word.checked_mul(prime).unwrap_or_else(|| {
+            parts.push(Integer::from(word));
+            prime
+        });
     }
-    Ok(product)
+    parts.push(Integer::from(word));
+    product_of(parts, limits)
+}
+
+/// The product of many numbers, two neighbours at a time, so that the long products are few.
+fn product_of(mut parts: Vec<Integer>, limits: &Limits) -> Result<Integer> {
+    while parts.len() > 1 {
+        let pairs = parts.chunks(2).map(|pair| match pair {
+            [a, b] => a.multiply(b, limits),
+            _ => Ok(pair[0].clone()),
+        });
+        parts = pairs.collect::<Result<_>>()?;
+    }
+    Ok(parts.pop().unwrap_or(Integer::ONE))
 }
 
 /// How many ways n can be written as a sum of positive numbers, where the order does not count.
@@ -156,7 +177,9 @@ pub fn primorial(n: u64, is_count: bool, limits: &Limits) -> Result<Integer> {
 /// ```
 pub fn partitions(n: u64, limits: &Limits) -> Result<Integer> {
     let size = usize::try_from(n).map_err(|_| Error::unsupported("so many partitions"))?;
-    let _room = limits.room(32 * (size + 1))?;
+    // The number for n has fewer than 3.71 sqrt(n) bits (Hardy and Ramanujan, 1918), which is less
+    // than half a byte for each unit of the root.
+    let _room = limits.room(size.saturating_add(1).saturating_mul(33 + size.isqrt() / 2))?;
     let mut counts = vec![Integer::ZERO; size + 1];
     counts[0] = Integer::ONE;
     for upto in 1..=size {
@@ -192,6 +215,7 @@ fn factors_of(n: &Integer, what: &str, limits: &Limits) -> Result<Vec<(Integer, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sorrel_base::Stop;
 
     /// The slow definitions, for every small number.
     #[test]
@@ -259,5 +283,27 @@ mod tests {
         assert!(divisors(&Integer::ZERO, &none).unwrap().is_empty());
         let six: Vec<Integer> = [1, 2, 3, 6].iter().map(|&d| Integer::from(d)).collect();
         assert_eq!(divisors(&Integer::from(-6), &none).unwrap(), six);
+    }
+
+    /// Tables whose size does not even fit into a word are refused like any other large table.
+    #[test]
+    fn gigantic_tables_are_refused() {
+        let none = Limits::none();
+        let many = primorial(70, true, &none).unwrap();
+        let stopped = Err(Error::Stopped(Stop::Memory));
+        assert_eq!(divisors(&many, &none), stopped);
+        for n in [1 << 59, u64::MAX] {
+            assert_eq!(partitions(n, &none).map(|_| Vec::new()), stopped, "{n}");
+            assert_eq!(primorial(n, false, &none).map(|_| Vec::new()), stopped, "{n}");
+        }
+    }
+
+    #[test]
+    fn long_primorials_and_their_factors() {
+        let none = Limits::none();
+        let product = primorial(1000, false, &none).unwrap();
+        let mut slow = Integer::ONE;
+        crate::Primes::new(0, 1001, &none).for_each(|p| slow *= Integer::from(p.unwrap()));
+        assert_eq!(product, slow);
     }
 }

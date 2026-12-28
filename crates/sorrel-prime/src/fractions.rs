@@ -59,8 +59,13 @@ fn periodic(
     let above = if adds_root { root } else { -root - 1 };
     let mut terms: Vec<Integer> = Vec::new();
     let mut seen: HashMap<(Integer, Integer), usize> = HashMap::new();
+    // A period can be about as long as the root of d, so its memory is asked for as it doubles.
+    let mut rooms = Vec::new();
     while !seen.contains_key(&(p.clone(), q.clone())) {
         limits.check()?;
+        if terms.len() >= 1024 && terms.len().is_power_of_two() {
+            rooms.push(limits.room(terms.len().saturating_mul(256 + d.bits()))?);
+        }
         seen.insert((p.clone(), q.clone()), terms.len());
         let term = whole_part(&p + &above, &q)?;
         p = &term * &q - &p;
@@ -103,13 +108,14 @@ fn of_fraction(x: &Fraction, limits: &Limits) -> Result<Vec<Integer>> {
 /// use sorrel_base::Limits;
 /// use sorrel_int::{Fraction, Integer};
 /// let terms: Vec<Integer> = [0, 2, 1, 2].iter().map(|&t| Integer::from(t)).collect();
-/// let found = sorrel_prime::convergents(&terms).unwrap();
+/// let found = sorrel_prime::convergents(&terms, &Limits::none()).unwrap();
 /// assert_eq!(found.last(), Fraction::new(3, 8).ok().as_ref());
 /// ```
-pub fn convergents(terms: &[Integer]) -> Result<Vec<Fraction>> {
+pub fn convergents(terms: &[Integer], limits: &Limits) -> Result<Vec<Fraction>> {
     let mut found = Vec::new();
     let (mut above, mut below) = ((Integer::ONE, Integer::ZERO), (Integer::ZERO, Integer::ONE));
     for term in terms {
+        limits.check()?;
         above = (&above.1 + term * &above.0, above.0);
         below = (&below.1 + term * &below.0, below.0);
         found.push(Fraction::new(above.0.clone(), below.0.clone())?);
@@ -194,7 +200,7 @@ mod tests {
                 let x = Fraction::new(above, below).unwrap();
                 let terms = of_fraction(&x, &none).unwrap();
                 assert!(terms.iter().skip(1).all(|t| *t > Integer::ZERO), "{x}");
-                assert_eq!(convergents(&terms).unwrap().last(), Some(&x), "{x}");
+                assert_eq!(convergents(&terms, &none).unwrap().last(), Some(&x), "{x}");
             }
         }
     }
@@ -228,10 +234,13 @@ mod tests {
         }
     }
 
+    /// p, q and d of (p + sqrt(d)) / q, the terms before the period, and the period.
+    type Known = (i64, i64, i64, &'static [i64], &'static [i64]);
+
     /// The golden ratio, numbers below zero, and numbers with a negative number below the line.
     #[test]
     fn edges_of_continued_fractions() {
-        let known: [(i64, i64, i64, &[i64], &[i64]); 6] = [
+        let known: [Known; 6] = [
             (1, 2, 5, &[], &[1]),
             (-1, 2, 5, &[0], &[1]),
             // (1 - sqrt(5)) / 2 is below zero, and has the terms -1, 2 and then 1 for ever.

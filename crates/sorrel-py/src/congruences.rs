@@ -433,7 +433,7 @@ pub fn continued_fraction_convergents<'py>(
     limits: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyList>> {
     let py = terms.py();
-    let _ = read_limits(limits)?;
+    let limits = read_limits(limits)?;
     let mut whole = Vec::new();
     for term in terms.try_iter()? {
         let term = term?;
@@ -443,7 +443,7 @@ pub fn continued_fraction_convergents<'py>(
         }
         whole.push(whole_argument(&term)?);
     }
-    let found = sorrel_prime::convergents(&whole).map_err(Failure)?;
+    let found = run(py, limits, |limits| sorrel_prime::convergents(&whole, limits))?;
     let written: PyResult<Vec<_>> = found.into_iter().map(|x| write_rational(py, x)).collect();
     PyList::new(py, written?)
 }

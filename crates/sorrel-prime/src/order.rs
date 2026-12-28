@@ -235,8 +235,8 @@ fn baby_steps(
     let (root, is_exact) = order.root(2, limits)?;
     let steps = &root + i64::from(!is_exact);
     let count = steps.to_usize().ok_or_else(|| Error::unsupported("so long a logarithm"))?;
-    let _room = limits.room(48 * count)?;
-    let (table, giant) = small_steps(n, base, count)?;
+    let _room = limits.room(count.saturating_mul(48))?;
+    let (table, giant) = small_steps(n, base, count, limits)?;
     let mut rest = value.clone();
     for step in 0..=count {
         limits.check()?;
@@ -253,10 +253,12 @@ fn small_steps(
     n: &Integer,
     base: &Integer,
     count: usize,
+    limits: &Limits,
 ) -> Result<(HashMap<Integer, usize>, Integer)> {
     let mut table = HashMap::with_capacity(count);
     let mut power = Integer::ONE;
     for step in 0..count {
+        limits.check()?;
         table.entry(power.clone()).or_insert(step);
         power = (power * base).div_rem(n)?.1;
     }
@@ -329,6 +331,7 @@ fn roots_by_logarithm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sorrel_base::Stop;
 
     /// Orders and primitive roots for every modulus below 60, against a search.
     #[test]
@@ -417,5 +420,12 @@ mod tests {
         );
         assert!(nthroot_mod(&four, 0, &Integer::from(7), &none).is_err());
         assert!(nthroot_mod(&four, 2, &Integer::from(8), &none).is_err());
+    }
+
+    #[test]
+    fn a_logarithm_that_needs_a_gigantic_table() {
+        let (none, two) = (Limits::none(), Integer::from(2));
+        let refusal = baby_steps(&two.power(127), &two, &two, &two.power(121), &none);
+        assert_eq!(refusal, Err(Error::Stopped(Stop::Memory)));
     }
 }

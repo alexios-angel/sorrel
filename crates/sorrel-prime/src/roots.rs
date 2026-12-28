@@ -117,7 +117,7 @@ fn roots_mod_power(
     let a = a.div_rem(&power)?.1;
     if a.is_zero() {
         // Every multiple of p^ceil(e/2) is a root, and nothing else is.
-        return Ok(multiples(&prime.power(exponent.div_ceil(2)), &power));
+        return multiples(&prime.power(exponent.div_ceil(2)), &power, limits);
     }
     let (times, rest) = multiplicity(prime, &a)?;
     if times % 2 == 1 {
@@ -128,20 +128,23 @@ fn roots_mod_power(
     let mut found = Vec::new();
     for root in roots_of_unit(&rest, prime, left, limits)? {
         let first = &half * root;
-        found.extend(multiples(&step, &power).into_iter().map(|shift| &first + shift));
+        found.extend(multiples(&step, &power, limits)?.into_iter().map(|shift| &first + shift));
     }
     Ok(found)
 }
 
 /// The multiples of a step below a bound, from zero on.
-fn multiples(step: &Integer, bound: &Integer) -> Vec<Integer> {
+pub(crate) fn multiples(step: &Integer, bound: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
+    let count = bound.div_rem(step)?.0.to_usize().unwrap_or(usize::MAX);
+    let _room = limits.room(count.saturating_mul(32 + bound.bits() / 8))?;
     let mut found = Vec::new();
     let mut value = Integer::ZERO;
     while value < *bound {
+        limits.check()?;
         found.push(value.clone());
         value += step;
     }
-    found
+    Ok(found)
 }
 
 /// The square roots of a number that the prime does not divide, modulo a power of it.
@@ -155,7 +158,7 @@ fn roots_of_unit(
         return Ok(vec![Integer::ZERO]);
     }
     if prime == &Integer::from(2) {
-        return Ok(roots_mod_two(a, exponent, limits));
+        return roots_mod_two(a, exponent, limits);
     }
     let Some(first) = root_mod_prime(a, prime, limits)? else {
         return Ok(Vec::new());
@@ -187,31 +190,28 @@ fn lift(
 
 /// The square roots of an odd number modulo a power of two: one for 2, two for 4, and four above,
 /// because the numbers coprime to 8 and more are no cyclic group.
-fn roots_mod_two(a: &Integer, exponent: u64, limits: &Limits) -> Vec<Integer> {
-    let power = Integer::from(2).power(exponent);
+fn roots_mod_two(a: &Integer, exponent: u64, limits: &Limits) -> Result<Vec<Integer>> {
+    let two = Integer::from(2);
+    let power = two.power(exponent);
     if exponent == 1 {
-        return vec![Integer::ONE];
+        return Ok(vec![Integer::ONE]);
     }
     if exponent == 2 {
-        return match a.div_rem(&power).map(|rest| rest.1.is_one()) {
-            Ok(true) => vec![Integer::ONE, Integer::from(3)],
-            _ => Vec::new(),
-        };
+        let is_square = a.div_rem(&power)?.1.is_one();
+        return Ok(if is_square { vec![Integer::ONE, Integer::from(3)] } else { Vec::new() });
     }
     let mut root = Integer::ONE;
     for step in 3..exponent {
-        let _ = limits.check();
-        let next = Integer::from(2).power(step + 1);
-        let fits = (&root * &root - a).div_rem(&next).map(|rest| rest.1.is_zero());
-        if fits != Ok(true) {
-            root += Integer::from(2).power(step - 1);
+        limits.check()?;
+        if !(&root * &root - a).div_rem(&two.power(step + 1))?.1.is_zero() {
+            root += two.power(step - 1);
         }
     }
-    let shifted = &root + Integer::from(2).power(exponent - 1);
-    match (&root * &root - a).div_rem(&power).map(|rest| rest.1.is_zero()) {
-        Ok(true) => vec![root.clone(), &power - root, shifted.clone(), &power - shifted],
-        _ => Vec::new(),
+    if !(&root * &root - a).div_rem(&power)?.1.is_zero() {
+        return Ok(Vec::new());
     }
+    let shifted = &root + two.power(exponent - 1);
+    Ok(vec![root.clone(), &power - root, shifted.clone(), &power - shifted])
 }
 
 /// Every square root of `a` modulo n, ascending. A number has roots modulo every power of a prime
@@ -250,7 +250,7 @@ fn join(
     power: &Integer,
     limits: &Limits,
 ) -> Result<Vec<Integer>> {
-    let _room = limits.room(32 * found.len().saturating_mul(here.len()))?;
+    let _room = limits.room(found.len().saturating_mul(here.len()).saturating_mul(32))?;
     let mut all = Vec::new();
     for root in found {
         for other in here {
@@ -294,7 +294,7 @@ pub fn quadratic_residues(n: &Integer, limits: &Limits) -> Result<Vec<Integer>> 
     if bound == 0 {
         return Err(Error::invalid("the squares modulo zero"));
     }
-    let _room = limits.room(32 * bound)?;
+    let _room = limits.room(bound.saturating_mul(32))?;
     let mut all: Vec<Integer> = Vec::new();
     for x in 0..bound as u64 {
         limits.check()?;
@@ -308,6 +308,7 @@ pub fn quadratic_residues(n: &Integer, limits: &Limits) -> Result<Vec<Integer>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sorrel_base::Stop;
     use sorrel_word::is_prime;
 
     /// Every number modulo every modulus below 100, against a search over all residues.
@@ -366,5 +367,16 @@ mod tests {
                 assert!(r == x || r == p - x, "{x} mod {p}");
             }
         }
+    }
+
+    #[test]
+    fn gigantic_answers_and_limits() {
+        let none = Limits::none();
+        let stopped = Err(Error::Stopped(Stop::Memory));
+        // Zero has 2^100 roots modulo 2^200.
+        assert_eq!(sqrt_mod(&Integer::ZERO, &Integer::from(2).power(200), &none), stopped);
+        assert_eq!(quadratic_residues(&Integer::from(2).power(60), &none), stopped);
+        let late = Limits::none().with_seconds(0.0).unwrap();
+        assert!(roots_mod_two(&Integer::from(17), 50, &late).is_err());
     }
 }
