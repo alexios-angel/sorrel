@@ -66,6 +66,18 @@ fn read_deep_text(start: &str, end: &str) {
 }
 
 #[test]
+fn numbers_with_long_exponents_are_not_written_out() {
+    let limits = &Limits::none().with_seconds(0.0).expect("a limit");
+    let read = |text, decimals_are_exact| {
+        Expr::read_with(text, &Names { meaning: &|_| None, decimals_are_exact, limits })
+    };
+    let why = |text| read(text, false).expect_err("a rounded number").to_string();
+    assert_eq!(read("1e30000000", true), Err(Error::Stopped(Stop::Time)));
+    assert!(why("1e3000000").ends_with("expressions are exact"));
+    assert!(why("1.25e-1").ends_with("expressions are exact. Write QQ(1, 8) instead"));
+}
+
+#[test]
 fn deep_text_is_refused_or_read() {
     with_small_stack(|| {
         let limits = Limits::none();

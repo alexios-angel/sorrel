@@ -716,6 +716,13 @@ new = "let bound = &Integer::ONE << (2 * weight);"
 test = "-p sorrel-factor --tests"
 
 [[mistake]]
+why = "an error writes out a rounded number with millions of digits"
+file = "crates/sorrel-expr/src/read.rs"
+old = "let short = Limits::none().with_bytes(100);"
+new = "let short = Limits::none();"
+test = "-p sorrel-expr --test limits"
+
+[[mistake]]
 why = "a power by the binomial theorem never looks at the clock"
 file = "crates/sorrel-mpoly/src/power.rs"
 old = """        for e in (0..=exponent).rev() {

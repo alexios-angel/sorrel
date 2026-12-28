@@ -142,21 +142,34 @@ fn depth(tokens: &[Token<'_>]) -> usize {
     deepest
 }
 
-/// `1.25e-3` or `.1[6]` as a fraction.
-fn decimal(text: &str) -> Result<Fraction> {
+/// `1.25e-3` or `.1[6]` as a fraction. A short text can stand for a number that fills the memory.
+fn decimal(text: &str, limits: &Limits) -> Result<Fraction> {
     let (text, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
     let (text, repeated) = text.trim_end_matches(']').split_once('[').unwrap_or((text, ""));
     let (whole, places) = text.split_once('.').unwrap_or((text, ""));
-    let digits = |text: &str| if text.is_empty() { Ok(Integer::ZERO) } else { text.parse() };
-    let ten_to = |count: usize| Integer::from(10).power(count as u64);
-    let mut number = Fraction::new(digits(&format!("{whole}{places}"))?, ten_to(places.len()))?;
+    let digits = |text: &str| match text {
+        "" => Ok(Integer::ZERO),
+        _ => Integer::from_text(text, limits),
+    };
+    let ten_to = |count: usize| Integer::from(10).power_within(count as u64, limits);
+    let mut number = Fraction::new(digits(&format!("{whole}{places}"))?, ten_to(places.len())?)?;
     if !repeated.is_empty() {
-        let below = (&ten_to(repeated.len()) - &Integer::ONE) * ten_to(places.len());
+        let below = (&ten_to(repeated.len())? - &Integer::ONE) * ten_to(places.len())?;
         number = &number + &Fraction::new(digits(repeated)?, below)?;
     }
     let too_long = |_| Error::unsupported(format!("the exponent {exponent}"));
     let exponent = exponent.parse::<i32>().map_err(too_long)?;
-    Ok(&number * &Fraction::from(10).power(i64::from(exponent))?)
+    let power = Fraction::from(ten_to(exponent.unsigned_abs() as usize)?);
+    number.multiply(&if exponent < 0 { power.inverse()? } else { power }, limits)
+}
+
+/// The error for a rounded number, with a hint how to write it. A long one gets no hint, because it
+/// would take minutes to write out what `1e30000000` stands for.
+fn rounded(text: &str) -> Error {
+    let short = Limits::none().with_bytes(100);
+    let code = decimal(text, &short).and_then(|number| Expr::number(number).to_code());
+    let hint = code.map_or(String::new(), |code| format!(". Write {code} instead"));
+    Error::invalid(format!("{text} is a rounded number, and expressions are exact{hint}"))
 }
 
 /// What the names in a text stand for.
@@ -175,12 +188,9 @@ impl Names<'_> {
             Tree::Whole(text) => Ok(Expr::integer(Integer::from_text(text, self.limits)?)),
             // With digits that are repeated for ever, nothing was rounded.
             Tree::Decimal(text) if self.decimals_are_exact || text.contains('[') => {
-                decimal(text).map(Expr::number)
+                decimal(text, self.limits).map(Expr::number)
             }
-            Tree::Decimal(text) => Err(Error::invalid(format!(
-                "{text} is a rounded number, and expressions are exact. Write {} instead",
-                Expr::number(decimal(text)?).to_code()?
-            ))),
+            Tree::Decimal(text) => Err(rounded(text)),
             Tree::Name(name) => self.name(name),
             Tree::Call(name, arguments) => {
                 let arguments = arguments.iter().map(|argument| self.evaluate(argument));
