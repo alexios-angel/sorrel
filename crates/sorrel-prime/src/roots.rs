@@ -119,7 +119,7 @@ fn roots_mod_power(
         // Every multiple of p^ceil(e/2) is a root, and nothing else is.
         return multiples(&prime.power(exponent.div_ceil(2)), &power, limits);
     }
-    let (times, rest) = multiplicity(prime, &a)?;
+    let (times, rest) = multiplicity(prime, &a, limits)?;
     if times % 2 == 1 {
         return Ok(Vec::new());
     }

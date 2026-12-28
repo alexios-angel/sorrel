@@ -1,11 +1,10 @@
 //! Continued fractions and Egyptian fractions, with the names that SymPy gives them.
 
 use crate::congruences::{whole_arguments, write_integers, write_rational};
-use crate::element::whole_argument;
 use crate::errors::Failure;
 use crate::expression::PyExpr;
 use crate::numbers::write_integer;
-use crate::primes::fraction_parts;
+use crate::primes::{fraction_parts, integer_argument};
 use crate::work::{read_limits, run};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -98,6 +97,13 @@ fn square_below(x: &Expr) -> Result<Option<Integer>> {
     Ok(base.filter(|d| is_half && !d.is_negative()).cloned())
 }
 
+/// The largest integer that isn't above a number, which may be a formula with a square root.
+pub(crate) fn whole_part(object: &Bound<'_, PyAny>, limits: &Limits) -> PyResult<Integer> {
+    let x = Quadratic::read(object, "the whole part", limits)?;
+    let first = x.terms(limits).map_err(Failure)?.next();
+    Ok(first.unwrap_or(Ok(Integer::ZERO)).map_err(Failure)?)
+}
+
 /// The terms of the continued fraction of a rational number, or of one with a square root in it.
 ///
 /// The part that repeats for ever, if there is one, comes last as a list of its own.
@@ -136,9 +142,9 @@ pub fn continued_fraction_periodic<'py>(
     s: Option<&Bound<'py, PyAny>>,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyList>> {
-    let (py, p, q) = (p.py(), whole_argument(p)?, whole_argument(q)?);
-    let d = d.map(whole_argument).transpose()?.unwrap_or(Integer::ZERO);
-    let s = s.map(whole_argument).transpose()?.unwrap_or(Integer::ONE);
+    let (py, p, q) = (p.py(), integer_argument(p)?, integer_argument(q)?);
+    let d = d.map(integer_argument).transpose()?.unwrap_or(Integer::ZERO);
+    let s = s.map(integer_argument).transpose()?.unwrap_or(Integer::ONE);
     Quadratic::new(p, q, &d, &s).all_terms(py, read_limits(limits)?)
 }
 

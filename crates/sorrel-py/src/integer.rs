@@ -121,6 +121,16 @@ impl PyInteger {
         crate::primes::factorint(own.as_any(), None, false, None, true, limits)
     }
 
+    /// The same as `factor`, by the name that SymPy gives it.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ(45).factors()
+    /// {3: 2, 5: 1}
+    #[pyo3(signature = (**limits))]
+    fn factors<'py>(own: &Bound<'py, Self>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
+        Self::factor(own, limits)
+    }
+
     /// Whether this is the square of an integer.
     ///
     /// >>> from sorrel import ZZ

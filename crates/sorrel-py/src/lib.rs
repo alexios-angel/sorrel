@@ -62,8 +62,9 @@ mod _native {
     #[pymodule_export]
     use crate::primes::{
         Unproven, divisor_count, divisor_sigma, divisors, factorint, igcd, ilcm, integer_nthroot,
-        isprime, mobius, multiplicity, nextprime, npartitions, perfect_power, prevprime, prime,
-        primefactors, primepi, primerange, primorial, randprime, reduced_totient, totient,
+        is_square, isprime, mobius, multiplicity, multiplicity_in_factorial, nextprime,
+        npartitions, perfect_power, prevprime, prime, primefactors, primepi, primerange, primorial,
+        randprime, reduced_totient, totient,
     };
     #[pymodule_export]
     use crate::rational::PyRational;

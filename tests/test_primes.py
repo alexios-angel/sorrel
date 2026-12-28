@@ -104,6 +104,15 @@ def test_orders_and_logarithms_modulo_a_prime():
     assert sorrel.n_order(3, 7) == 6
     assert sorrel.primitive_root(19) == 2
     assert sorrel.primitive_root(21) is None
+    for n in range(2, 200):
+        root = sorrel.primitive_root(n, smallest=False)
+        assert (root is None) == (sorrel.primitive_root(n) is None), n
+        assert root is None or sorrel.is_primitive_root(root, n), n
+    # The smallest root 5 of 40487 is no root modulo its square, so SymPy takes 5 + 40487 there.
+    q = 40487
+    assert sorrel.primitive_root(q**2) == 10
+    assert sorrel.primitive_root(q**2, smallest=False) == 5 + q
+    assert sorrel.primitive_root(2 * q**2, smallest=False) == 5 + q + q**2
     assert sorrel.is_primitive_root(3, 10)
     assert sorrel.discrete_log(41, 15, 7) == 3
     assert sorrel.nthroot_mod(11, 4, 19, True) == [8, 11]
@@ -176,14 +185,29 @@ def test_the_other_numbers_of_number_theory():
     assert sorrel.perfect_power(Fraction(4, 27)) is False
     assert sorrel.multiplicity(3, Fraction(1, 9)) == -2
     assert [sorrel.multiplicity(5, n) for n in [8, 5, 25, 125, 250]] == [0, 1, 2, 3, 3]
+    assert sorrel.multiplicity_in_factorial(10, 25) == 6
+    huge = sorrel.factorial(2**100, evaluate=False)
+    assert sorrel.multiplicity(math.factorial(25), huge) == 52818775009509558395695966887
+    assert sorrel.multiplicity(7, sorrel.factorial(30, evaluate=False)) == 4
+    assert sorrel.mod_inverse(Fraction(2, 7), Fraction(5, 2)) == Fraction(7, 2)
     assert sorrel.npartitions(25) == 1958
     assert (sorrel.primorial(4), sorrel.primorial(4, nth=False)) == (210, 6)
+    assert sorrel.primorial(sorrel.sqrt(101), nth=False) == 210
+    assert (sorrel.primepi(Fraction(15, 2)), sorrel.primepi(-sorrel.sqrt(5))) == (4, 0)
+    assert list(sorrel.divisors(12, generator=True, proper=True)) == [1, 2, 4, 3, 6]
     assert (sorrel.igcd(5, 10, 15), sorrel.ilcm(5, 10, 15)) == (5, 30)
     assert sorrel.integer_nthroot(26, 2) == (5, False)
 
 
 def test_what_sorrel_lacks_is_refused_by_name():
-    with pytest.raises(sorrel.Unsupported, match="generator"):
-        sorrel.divisors(12, generator=True)
+    n = sorrel.Symbol("n", integer=True)
+    with pytest.raises(sorrel.Unsupported, match=r"a formula .*: 4\*n"):
+        sorrel.mobius(4 * n)
+    with pytest.raises(sorrel.Unsupported, match="the whole part of pi"):
+        sorrel.primepi(sorrel.pi)
+    with pytest.raises(sorrel.Unsupported, match="visual=True"):
+        sorrel.factorint(12, visual=True)
+    with pytest.raises(sorrel.Unsupported, match="check=False"):
+        sorrel.crt([12, 6, 17], [3, 4, 2], check=False)
     with pytest.raises(TypeError, match="rounded number"):
-        sorrel.isprime(7.0)
+        sorrel.isprime(7.0)  # ty: ignore[invalid-argument-type]

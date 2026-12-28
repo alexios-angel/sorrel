@@ -105,6 +105,22 @@ fn part_of_sigma(prime: &Integer, exponent: u64, power: u64, limits: &Limits) ->
 /// assert_eq!(values, [1, 2, 4, 7, 14, 28]);
 /// ```
 pub fn divisors(n: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
+    let mut found = unsorted_divisors(n, limits)?;
+    found.sort_unstable();
+    Ok(found)
+}
+
+/// The same in the order in which they are built: first the powers of the smallest prime, then
+/// those times each power of the next prime, and so on. The last one is the number itself.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_int::Integer;
+/// let divisors = sorrel_prime::unsorted_divisors(&Integer::from(24), &Limits::none()).unwrap();
+/// let values: Vec<i64> = divisors.iter().map(|d| d.to_i64().unwrap()).collect();
+/// assert_eq!(values, [1, 2, 4, 8, 3, 6, 12, 24]);
+/// ```
+pub fn unsorted_divisors(n: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
     if n.is_zero() {
         return Ok(Vec::new());
     }
@@ -122,7 +138,6 @@ pub fn divisors(n: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
             found.extend(so_far.iter().map(|divisor| divisor * &power));
         }
     }
-    found.sort_unstable();
     Ok(found)
 }
 

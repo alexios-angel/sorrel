@@ -26,7 +26,7 @@ mod word;
 
 pub use arithmetic::{
     divisor_count, divisor_sigma, divisors, moebius, partitions, primorial, reduced_totient,
-    totient,
+    totient, unsorted_divisors,
 };
 pub use congruence::solve_congruences;
 pub use count::{nth_prime, prime_count};
@@ -37,7 +37,7 @@ pub use fractions::{
 pub use order::{
     discrete_log, is_primitive_root, multiplicative_order, nthroot_mod, primitive_root,
 };
-pub use powers::{multiplicity, perfect_power};
+pub use powers::{multiplicity, multiplicity_in_factorial, perfect_power};
 pub use primality::{
     Primality, next_prime_word, next_probable_prime, previous_prime_word, previous_probable_prime,
     primality, probable_primality,

@@ -1,14 +1,15 @@
 //! Roots, logarithms and remainders modulo a number.
 
-use crate::element::{Answer, whole_argument, wrap};
+use crate::element::{Answer, wrap};
 use crate::errors::Failure;
 use crate::numbers::write_integer;
+use crate::primes::{fraction_parts, integer_argument};
 use crate::rings::{Element, Listed};
 use crate::work::{read_limits, run};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
-use sorrel_base::{Error, Limits};
+use sorrel_base::{Error, Limits, Result};
 use sorrel_int::{Fraction, Integer};
 use sorrel_ring::QQ;
 use std::sync::Arc;
@@ -22,7 +23,7 @@ pub(crate) fn write_rational<'py>(py: Python<'py>, x: Fraction) -> Answer<'py> {
 pub(crate) fn whole_arguments(objects: &Bound<'_, PyAny>) -> PyResult<Vec<Integer>> {
     let mut found = Vec::new();
     for object in objects.try_iter()? {
-        found.push(whole_argument(&object?)?);
+        found.push(integer_argument(&object?)?);
     }
     Ok(found)
 }
@@ -44,7 +45,7 @@ pub(crate) fn write_integers<'py>(
 #[pyfunction]
 #[pyo3(signature = (m, n))]
 pub fn jacobi_symbol(m: &Bound<'_, PyAny>, n: &Bound<'_, PyAny>) -> PyResult<i32> {
-    let (m, n) = (whole_argument(m)?, whole_argument(n)?);
+    let (m, n) = (integer_argument(m)?, integer_argument(n)?);
     Ok(m.jacobi(&n).map_err(Failure)?)
 }
 
@@ -60,7 +61,7 @@ pub fn legendre_symbol(
     p: &Bound<'_, PyAny>,
     limits: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<i32> {
-    let (py, a, p) = (a.py(), whole_argument(a)?, whole_argument(p)?);
+    let (py, a, p) = (a.py(), integer_argument(a)?, integer_argument(p)?);
     let is_prime = run(py, read_limits(limits)?, |limits| sorrel_prime::is_prime(&p, limits))?;
     if !is_prime || p == Integer::from(2) {
         return Err(PyValueError::new_err(format!("p should be an odd prime, not {p}")));
@@ -80,7 +81,7 @@ pub fn n_order<'py>(
     n: &Bound<'py, PyAny>,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, a, n) = (a.py(), whole_argument(a)?, whole_argument(n)?);
+    let (py, a, n) = (a.py(), integer_argument(a)?, integer_argument(n)?);
     let work = |limits: &Limits| sorrel_prime::multiplicative_order(&a, &n, limits);
     let found = run(py, read_limits(limits)?, work)?;
     write_integer(py, &found)
@@ -88,9 +89,13 @@ pub fn n_order<'py>(
 
 /// The smallest number whose powers are all the numbers coprime to `p`, or nothing if there is none.
 ///
+/// With `smallest=False` it need not be the smallest one, and it is the one that SymPy gives.
+///
 /// >>> from sorrel import primitive_root
 /// >>> primitive_root(19), primitive_root(21) is None
 /// (2, True)
+/// >>> primitive_root(50), primitive_root(50, smallest=False)
+/// (3, 27)
 #[pyfunction]
 #[pyo3(signature = (p, smallest=true, **limits))]
 pub fn primitive_root<'py>(
@@ -98,19 +103,35 @@ pub fn primitive_root<'py>(
     smallest: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, p) = (p.py(), whole_argument(p)?);
-    if !smallest {
-        let what = "primitive_root(smallest=False), which gives any root instead of the smallest";
-        return Err(Failure(Error::unsupported(what)).into());
-    }
+    let (py, p) = (p.py(), integer_argument(p)?);
     if p <= Integer::ONE {
         return Err(PyValueError::new_err("p should be an integer greater than 1"));
     }
-    let found = run(py, read_limits(limits)?, |limits| sorrel_prime::primitive_root(&p, limits))?;
+    let found = run(py, read_limits(limits)?, |limits| match smallest || p <= 4 {
+        true => sorrel_prime::primitive_root(&p, limits),
+        false => sympy_root(&p, limits),
+    })?;
     match found {
         Some(root) => write_integer(py, &root),
         None => Ok(py.None().into_bound(py)),
     }
+}
+
+/// The root that SymPy gives with `smallest=False`, for a p above 4 that has one: a power q^e of an
+/// odd prime, or twice one. The smallest root g modulo q is a root modulo q^e when it is one modulo
+/// q^2, and otherwise g + q is. Modulo twice q^e, the odd one of that and that plus q^e is a root.
+fn sympy_root(p: &Integer, limits: &Limits) -> Result<Option<Integer>> {
+    if sorrel_prime::primitive_root(p, limits)?.is_none() {
+        return Ok(None);
+    }
+    let odd = if p.is_even() { p >> 1 } else { p.clone() };
+    let (q, exponent) = sorrel_prime::perfect_power(&odd, limits)?.unwrap_or((odd.clone(), 1));
+    let no_root = || Error::invalid(format!("{q} is no prime, although {p} has a primitive root"));
+    let mut root = sorrel_prime::primitive_root(&q, limits)?.ok_or_else(no_root)?;
+    if exponent > 1 && !sorrel_prime::is_primitive_root(&root, &(&q * &q), limits)? {
+        root += &q;
+    }
+    Ok(Some(if p.is_even() && root.is_even() { root + odd } else { root }))
 }
 
 /// Whether the powers of `a` are all the numbers coprime to `p`.
@@ -125,7 +146,7 @@ pub fn is_primitive_root(
     p: &Bound<'_, PyAny>,
     limits: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<bool> {
-    let (py, a, p) = (a.py(), whole_argument(a)?, whole_argument(p)?);
+    let (py, a, p) = (a.py(), integer_argument(a)?, integer_argument(p)?);
     let work = |limits: &Limits| sorrel_prime::is_primitive_root(&a, &p, limits);
     run(py, read_limits(limits)?, work)
 }
@@ -145,7 +166,7 @@ pub fn sqrt_mod<'py>(
     all_roots: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, a, p) = (a.py(), whole_argument(a)?, whole_argument(p)?);
+    let (py, a, p) = (a.py(), integer_argument(a)?, integer_argument(p)?);
     let roots = run(py, read_limits(limits)?, |limits| sorrel_prime::sqrt_mod(&a, &p, limits))?;
     if all_roots {
         return Ok(write_integers(py, &roots)?.into_any());
@@ -184,7 +205,7 @@ pub fn nthroot_mod<'py>(
     all_roots: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, a, p) = (a.py(), whole_argument(a)?, whole_argument(p)?);
+    let (py, a, p) = (a.py(), integer_argument(a)?, integer_argument(p)?);
     if n == 2 {
         return sqrt_mod(&write_integer(py, &a)?, &write_integer(py, &p)?, all_roots, limits);
     }
@@ -211,7 +232,7 @@ pub fn is_quad_residue(
     p: &Bound<'_, PyAny>,
     limits: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<bool> {
-    let (py, a, p) = (a.py(), whole_argument(a)?, whole_argument(p)?);
+    let (py, a, p) = (a.py(), integer_argument(a)?, integer_argument(p)?);
     let work = |limits: &Limits| sorrel_prime::is_quad_residue(&a, &p, limits);
     run(py, read_limits(limits)?, work)
 }
@@ -227,7 +248,7 @@ pub fn quadratic_residues<'py>(
     p: &Bound<'py, PyAny>,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyList>> {
-    let (py, p) = (p.py(), whole_argument(p)?);
+    let (py, p) = (p.py(), integer_argument(p)?);
     let work = |limits: &Limits| sorrel_prime::quadratic_residues(&p, limits);
     let found = run(py, read_limits(limits)?, work)?;
     write_integers(py, &found)
@@ -250,28 +271,37 @@ pub fn discrete_log<'py>(
 ) -> Answer<'py> {
     // The order of the base is found again here, so a given one would only have to be checked.
     let (_, _) = (order, prime_order);
-    let (py, n, a) = (n.py(), whole_argument(n)?, whole_argument(a)?);
-    let b = whole_argument(b)?;
+    let (py, n, a) = (n.py(), integer_argument(n)?, integer_argument(a)?);
+    let b = integer_argument(b)?;
     let work = |limits: &Limits| sorrel_prime::discrete_log(&n, &a, &b, limits);
     let found = run(py, read_limits(limits)?, work)?;
     write_integer(py, &found)
 }
 
-/// The number c with a times c equal to 1 modulo `m`, which has the sign of `m`.
+/// The number c with a times c equal to 1 modulo `m`, which has the sign of `m`. Fractions have
+/// their usual inverse.
 ///
+/// >>> from fractions import Fraction
 /// >>> from sorrel import mod_inverse
-/// >>> mod_inverse(3, 11), mod_inverse(-3, 11)
-/// (4, 7)
+/// >>> mod_inverse(3, 11), mod_inverse(-3, 11), mod_inverse(Fraction(2, 7), Fraction(5, 2))
+/// (4, 7, QQ(7, 2))
 #[pyfunction]
 #[pyo3(signature = (a, m))]
 pub fn mod_inverse<'py>(a: &Bound<'py, PyAny>, m: &Bound<'py, PyAny>) -> Answer<'py> {
-    let (py, a, m) = (a.py(), whole_argument(a)?, whole_argument(m)?);
-    if m.abs().is_one() {
-        return Err(PyValueError::new_err(format!("inverse of {a} mod {m} does not exist")));
+    let no_inverse =
+        || Err(PyValueError::new_err(format!("inverse of {a} mod {m} does not exist")));
+    let (py, (a, a_below), (m, m_below)) = (a.py(), fraction_parts(a)?, fraction_parts(m)?);
+    if !a_below.is_one() || !m_below.is_one() {
+        // Every number but zero has an inverse among the fractions, whatever is taken from it.
+        return match m > m_below && !a.is_zero() {
+            true => write_rational(py, Fraction::new(a_below, a).map_err(Failure)?),
+            false => no_inverse(),
+        };
     }
-    let Ok(found) = a.inverse_mod(&m) else {
-        return Err(PyValueError::new_err(format!("inverse of {a} mod {m} does not exist")));
-    };
+    if m.abs().is_one() {
+        return no_inverse();
+    }
+    let Ok(found) = a.inverse_mod(&m) else { return no_inverse() };
     match m.is_negative() && !found.is_zero() {
         true => write_integer(py, &(&found + &m)),
         false => write_integer(py, &found),

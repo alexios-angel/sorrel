@@ -322,7 +322,7 @@ fn roots_mod_power(
     if a.is_zero() {
         return multiples(&prime.power(exponent.div_ceil(degree)), &power, limits);
     }
-    let (times, rest) = multiplicity(prime, &a)?;
+    let (times, rest) = multiplicity(prime, &a, limits)?;
     if !times.is_multiple_of(degree) {
         return Ok(Vec::new());
     }

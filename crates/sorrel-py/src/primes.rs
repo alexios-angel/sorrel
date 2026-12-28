@@ -1,14 +1,17 @@
 //! Primes and the factors of integers, with the names that SymPy gives them.
 
-use crate::congruences::write_rational;
+use crate::congruences::{write_integers, write_rational};
 use crate::element::{Answer, whole_argument};
 use crate::errors::Failure;
+use crate::expression::PyExpr;
+use crate::fractions::whole_part;
 use crate::numbers::write_integer;
 use crate::work::{read_limits, run};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
 use sorrel_base::{Error, Limits, Result};
+use sorrel_expr::Kind;
 use sorrel_int::{Fraction, Integer};
 use sorrel_prime::{Primality, Primes};
 
@@ -89,7 +92,7 @@ pub fn isprime<'py>(
     proof: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     if proof {
         let how = run(py, read_limits(limits)?, |limits| sorrel_prime::is_prime(&n, limits))?;
         return truth(py, how);
@@ -132,7 +135,7 @@ pub fn nextprime<'py>(
     proof: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     if ith < 1 {
         return Err(PyValueError::new_err("ith should be an integer >= 1"));
     }
@@ -162,7 +165,7 @@ pub fn prevprime<'py>(
     proof: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     let step = |limits: &Limits| match proof {
         true => sorrel_prime::previous_prime(&n, limits),
         false => sorrel_prime::previous_probable_prime(&n, limits),
@@ -181,14 +184,14 @@ pub fn prevprime<'py>(
 #[pyfunction]
 #[pyo3(signature = (nth, **limits))]
 pub fn prime<'py>(nth: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) -> PyResult<u64> {
-    let (py, nth) = (nth.py(), whole_argument(nth)?);
+    let (py, nth) = (nth.py(), integer_argument(nth)?);
     let Some(count) = nth.to_u64().filter(|&count| count > 0) else {
         return Err(PyValueError::new_err(format!("nth must be a positive integer, not {nth}")));
     };
     run(py, read_limits(limits)?, |limits| sorrel_prime::nth_prime(count, limits))
 }
 
-/// How many primes there are up to `n`.
+/// How many primes there are up to `n`, which need not be whole.
 ///
 /// >>> from sorrel import primepi
 /// >>> primepi(25)
@@ -196,7 +199,8 @@ pub fn prime<'py>(nth: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) 
 #[pyfunction]
 #[pyo3(signature = (n, **limits))]
 pub fn primepi<'py>(n: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) -> PyResult<u64> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, limits) = (n.py(), read_limits(limits)?);
+    let n = whole_part(n, &limits)?;
     if n.is_negative() {
         return Ok(0);
     }
@@ -204,7 +208,7 @@ pub fn primepi<'py>(n: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) 
         let what = format!("how many primes there are up to {n}");
         return Err(Failure(Error::unsupported(what)).into());
     };
-    run(py, read_limits(limits)?, |limits| sorrel_prime::prime_count(bound, limits))
+    run(py, limits, |limits| sorrel_prime::prime_count(bound, limits))
 }
 
 /// The primes from `a` up to `b`, without `b` itself. Without `b` they start at 2 and end below `a`.
@@ -223,8 +227,8 @@ pub fn primerange<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let py = a.py();
     let (low, high) = match b {
-        None => (Integer::from(2), whole_argument(a)?),
-        Some(b) => (whole_argument(a)?, whole_argument(b)?),
+        None => (Integer::from(2), integer_argument(a)?),
+        Some(b) => (integer_argument(a)?, integer_argument(b)?),
     };
     let high = word_bound(&high, "the primes")?;
     // A lower bound that no word holds is above the upper one, which does hold, so nothing is left.
@@ -256,13 +260,13 @@ pub fn randprime<'py>(
     b: &Bound<'py, PyAny>,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, a, b) = (a.py(), whole_argument(a)?, whole_argument(b)?);
+    let (py, a, b) = (a.py(), integer_argument(a)?, integer_argument(b)?);
     if a >= b {
         return Ok(py.None().into_bound(py));
     }
     let bounds = (write_integer(py, &(&a - 1))?, write_integer(py, &b)?);
     let random = py.import("random")?.call_method1("randint", bounds)?;
-    let from = whole_argument(&random)?;
+    let from = integer_argument(&random)?;
     let limits = read_limits(limits)?;
     // The prime after a random number of the range, or else the last prime of the range.
     let found = run(py, limits.clone(), |limits| sorrel_prime::next_prime(&from, limits))?;
@@ -276,11 +280,12 @@ pub fn randprime<'py>(
     }
 }
 
-/// The product of the first `n` primes, or of the primes up to `n` with `nth=False`.
+/// The product of the first `n` primes, or of the primes up to `n` with `nth=False`. Then `n` need
+/// not be whole.
 ///
-/// >>> from sorrel import primorial
-/// >>> primorial(4), primorial(4, nth=False)
-/// (210, 6)
+/// >>> from sorrel import primorial, sqrt
+/// >>> primorial(4), primorial(4, nth=False), primorial(sqrt(101), nth=False)
+/// (210, 6, 210)
 #[pyfunction]
 #[pyo3(signature = (n, nth=true, **limits))]
 pub fn primorial<'py>(
@@ -288,21 +293,21 @@ pub fn primorial<'py>(
     nth: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, limits) = (n.py(), read_limits(limits)?);
+    let n = if nth { integer_argument(n)? } else { whole_part(n, &limits)? };
     let bound = word_bound(&n, "the product of the primes")?;
-    let found =
-        run(py, read_limits(limits)?, |limits| sorrel_prime::primorial(bound, nth, limits))?;
+    let found = run(py, limits, |limits| sorrel_prime::primorial(bound, nth, limits))?;
     write_integer(py, &found)
 }
 
 /// The number that a factorization stands for, where a `dict` means the product of its powers.
 fn number_of(object: &Bound<'_, PyAny>) -> PyResult<Integer> {
     let Ok(pairs) = object.cast::<PyDict>() else {
-        return whole_argument(object);
+        return integer_argument(object);
     };
     let mut product = Integer::ONE;
     for (base, exponent) in pairs {
-        let (base, exponent) = (whole_argument(&base)?, whole_argument(&exponent)?);
+        let (base, exponent) = (integer_argument(&base)?, integer_argument(&exponent)?);
         let Some(exponent) = exponent.to_u64() else {
             return Err(PyValueError::new_err(format!("{exponent} is no exponent of {base}")));
         };
@@ -427,7 +432,7 @@ pub fn primefactors<'py>(
     limit: Option<u64>,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyList>> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     if n.is_zero() || n.abs().is_one() {
         return Ok(PyList::empty(py));
     }
@@ -446,11 +451,15 @@ pub fn primefactors<'py>(
 
 /// All the divisors of `n`, ascending, with 1 and `n` itself among them.
 ///
+/// With `generator=True` they come from an iterator, in the order in which they are built.
+///
 /// >>> from sorrel import divisors
 /// >>> divisors(24)
 /// [1, 2, 3, 4, 6, 8, 12, 24]
 /// >>> divisors(24, proper=True)
 /// [1, 2, 3, 4, 6, 8, 12]
+/// >>> list(divisors(24, generator=True))
+/// [1, 2, 4, 8, 3, 6, 12, 24]
 #[pyfunction]
 #[pyo3(signature = (n, generator=false, proper=false, **limits))]
 pub fn divisors<'py>(
@@ -458,18 +467,18 @@ pub fn divisors<'py>(
     generator: bool,
     proper: bool,
     limits: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let (py, n) = (n.py(), whole_argument(n)?);
-    if generator {
-        let what =
-            "divisors(generator=True), which gives them in the order in which they are built";
-        return Err(Failure(Error::unsupported(what)).into());
-    }
-    let mut found = run(py, read_limits(limits)?, |limits| sorrel_prime::divisors(&n, limits))?;
+) -> Answer<'py> {
+    let (py, n) = (n.py(), integer_argument(n)?);
+    let mut found = run(py, read_limits(limits)?, |limits| match generator {
+        true => sorrel_prime::unsorted_divisors(&n, limits),
+        false => sorrel_prime::divisors(&n, limits),
+    })?;
+    // The number itself is the last one in both orders.
     if proper {
         found.pop();
     }
-    PyList::new(py, found.iter().map(|d| write_integer(py, d)).collect::<PyResult<Vec<_>>>()?)
+    let found = write_integers(py, &found)?;
+    Ok(if generator { found.try_iter()?.into_any() } else { found.into_any() })
 }
 
 /// How many divisors `n` has, or how many of them a `modulus` divides.
@@ -485,7 +494,7 @@ pub fn divisor_count<'py>(
     proper: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     let found = divided_by(&n, modulus)?.filter(|n| !n.is_zero());
     let Some(n) = found else {
         return write_integer(py, &Integer::ZERO);
@@ -503,7 +512,7 @@ fn divided_by(n: &Integer, modulus: Option<&Bound<'_, PyAny>>) -> PyResult<Optio
     let Some(modulus) = modulus else {
         return Ok(Some(n.clone()));
     };
-    let modulus = whole_argument(modulus)?;
+    let modulus = integer_argument(modulus)?;
     if modulus.is_zero() {
         return Ok(None);
     }
@@ -523,7 +532,7 @@ pub fn divisor_sigma<'py>(
     k: u64,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     let sum = run(py, read_limits(limits)?, |limits| sorrel_prime::divisor_sigma(&n, k, limits))?;
     write_integer(py, &sum)
 }
@@ -536,7 +545,7 @@ pub fn divisor_sigma<'py>(
 #[pyfunction]
 #[pyo3(signature = (n, **limits))]
 pub fn totient<'py>(n: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     let found = run(py, read_limits(limits)?, |limits| sorrel_prime::totient(&n, limits))?;
     write_integer(py, &found)
 }
@@ -552,7 +561,7 @@ pub fn reduced_totient<'py>(
     n: &Bound<'py, PyAny>,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     let found = run(py, read_limits(limits)?, |limits| sorrel_prime::reduced_totient(&n, limits))?;
     write_integer(py, &found)
 }
@@ -565,7 +574,7 @@ pub fn reduced_totient<'py>(
 #[pyfunction]
 #[pyo3(signature = (n, **limits))]
 pub fn mobius<'py>(n: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) -> PyResult<i32> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     run(py, read_limits(limits)?, |limits| sorrel_prime::moebius(&n, limits))
 }
 
@@ -700,33 +709,87 @@ fn largest_or_smallest(n: &Integer, big: bool, limits: &Limits) -> Result<Option
     Ok(Some((base.power(degree / least), least)))
 }
 
-/// How often `p` divides `n`.
+/// How often `p` divides `n`. In a fraction the number below the line counts negative, and an
+/// unevaluated factorial is not computed.
 ///
-/// >>> from sorrel import multiplicity
+/// >>> from sorrel import factorial, multiplicity
 /// >>> [multiplicity(5, n) for n in [8, 5, 25, 125, 250]]
 /// [0, 1, 2, 3, 3]
+/// >>> multiplicity(10, factorial(10**20, evaluate=False))
+/// 24999999999999999996
 #[pyfunction]
 #[pyo3(signature = (p, n, **limits))]
 pub fn multiplicity<'py>(
     p: &Bound<'py, PyAny>,
     n: &Bound<'py, PyAny>,
     limits: Option<&Bound<'py, PyDict>>,
-) -> PyResult<i64> {
-    let (py, p) = (p.py(), whole_argument(p)?);
+) -> Answer<'py> {
+    let (py, p) = (p.py(), integer_argument(p)?);
     let limits = read_limits(limits)?;
+    if let Some(m) = factorial_of(n) {
+        let work = |limits: &Limits| sorrel_prime::multiplicity_in_factorial(&p, &m, limits);
+        return write_integer(py, &run(py, limits, work)?);
+    }
     let (above, below) = fraction_parts(n)?;
-    let times = run(py, limits.clone(), |_| sorrel_prime::multiplicity(&p, &above))?.0;
-    let under = run(py, limits, |_| sorrel_prime::multiplicity(&p, &below))?.0;
-    Ok(times as i64 - under as i64)
+    let times = |n| run(py, limits.clone(), |limits| sorrel_prime::multiplicity(&p, n, limits));
+    write_integer(py, &(Integer::from(times(&above)?.0) - Integer::from(times(&below)?.0)))
+}
+
+/// What the factorial of an integer is taken of, if `n` is one that was left as it is.
+fn factorial_of(n: &Bound<'_, PyAny>) -> Option<Integer> {
+    let formula = n.cast::<PyExpr>().ok()?;
+    let Kind::Function(name, arguments) = formula.get().0.kind() else { return None };
+    let [m] = arguments.as_slice() else { return None };
+    let m = m.as_number().and_then(Fraction::to_integer)?;
+    (&**name == "factorial" && !m.is_negative()).then(|| m.clone())
+}
+
+/// How often `p` divides the product of the numbers from 1 to `n`, without that product.
+///
+/// >>> from sorrel import multiplicity_in_factorial
+/// >>> multiplicity_in_factorial(10, 25)  # 25! ends with 6 zeros
+/// 6
+#[pyfunction]
+#[pyo3(signature = (p, n, **limits))]
+pub fn multiplicity_in_factorial<'py>(
+    p: &Bound<'py, PyAny>,
+    n: &Bound<'py, PyAny>,
+    limits: Option<&Bound<'py, PyDict>>,
+) -> Answer<'py> {
+    let (py, p, n) = (p.py(), integer_argument(p)?, integer_argument(n)?);
+    let work = |limits: &Limits| sorrel_prime::multiplicity_in_factorial(&p, &n, limits);
+    write_integer(py, &run(py, read_limits(limits)?, work)?)
+}
+
+/// An argument that has to be an integer. A formula may stand for one, and SymPy can say more about
+/// it than Sorrel, so it is refused by name.
+pub(crate) fn integer_argument(object: &Bound<'_, PyAny>) -> PyResult<Integer> {
+    if object.is_instance_of::<PyExpr>() {
+        let what = format!("a formula where an integer is needed: {object}");
+        return Err(Failure(Error::unsupported(what)).into());
+    }
+    whole_argument(object)
 }
 
 /// The two numbers of a fraction, or a whole number and 1.
 pub(crate) fn fraction_parts(object: &Bound<'_, PyAny>) -> PyResult<(Integer, Integer)> {
     if object.hasattr("denominator")? && !object.hasattr("__index__")? {
-        let part = |name| whole_argument(&object.getattr(name)?);
+        let part = |name| integer_argument(&object.getattr(name)?);
         return Ok((part("numerator")?, part("denominator")?));
     }
-    Ok((whole_argument(object)?, Integer::ONE))
+    Ok((integer_argument(object)?, Integer::ONE))
+}
+
+/// Whether `n` is the square of an integer. `prep` is there for SymPy's sake and changes nothing.
+///
+/// >>> from sorrel import is_square
+/// >>> is_square(25), is_square(26), is_square(-4)
+/// (True, False, False)
+#[pyfunction]
+#[pyo3(signature = (n, prep=true))]
+pub fn is_square(n: &Bound<'_, PyAny>, prep: bool) -> PyResult<bool> {
+    let _ = prep;
+    Ok(integer_argument(n)?.is_square())
 }
 
 /// How many ways there are to write `n` as a sum of positive numbers.
@@ -737,7 +800,7 @@ pub(crate) fn fraction_parts(object: &Bound<'_, PyAny>) -> PyResult<(Integer, In
 #[pyfunction]
 #[pyo3(signature = (n, **limits))]
 pub fn npartitions<'py>(n: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
-    let (py, n) = (n.py(), whole_argument(n)?);
+    let (py, n) = (n.py(), integer_argument(n)?);
     if n.is_negative() {
         return write_integer(py, &Integer::ZERO);
     }
@@ -787,7 +850,7 @@ fn together<'py>(
     }
     let mut found: Option<Integer> = None;
     for number in numbers.iter() {
-        let number = whole_argument(&number)?;
+        let number = integer_argument(&number)?;
         found = Some(match found {
             None => number,
             Some(first) => run(py, Limits::none(), |limits| step(&first, &number, limits))?,
@@ -808,7 +871,7 @@ pub fn integer_nthroot<'py>(
     n: u64,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<(Bound<'py, PyAny>, bool)> {
-    let (py, y) = (y.py(), whole_argument(y)?);
+    let (py, y) = (y.py(), integer_argument(y)?);
     if y.is_negative() {
         return Err(PyValueError::new_err("y must be nonnegative"));
     }

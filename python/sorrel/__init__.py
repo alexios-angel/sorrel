@@ -40,12 +40,14 @@ from sorrel._native import (
     integer_nthroot,
     is_primitive_root,
     is_quad_residue,
+    is_square,
     isprime,
     jacobi_symbol,
     legendre_symbol,
     mobius,
     mod_inverse,
     multiplicity,
+    multiplicity_in_factorial,
     n_order,
     nextprime,
     npartitions,
@@ -156,18 +158,21 @@ __all__ = [
     "integer_nthroot",
     "is_primitive_root",
     "is_quad_residue",
+    "is_square",
     "isprime",
     "jacobi_symbol",
     "legendre_symbol",
     "mobius",
     "mod_inverse",
     "multiplicity",
+    "multiplicity_in_factorial",
     "n_order",
     "nextprime",
     "npartitions",
     "nthroot_mod",
     "numer",
     "ordered",
+    "partition",
     "perfect_power",
     "pi",
     "prevprime",
@@ -188,6 +193,9 @@ __all__ = [
     "together",
     "totient",
 ]
+
+# SymPy has both names for the number of partitions.
+partition = npartitions
 
 # So that Fraction and others take these for what they are.
 numbers.Integral.register(Integer)

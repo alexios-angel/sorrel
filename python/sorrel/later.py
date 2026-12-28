@@ -33,7 +33,7 @@ _WHAT_IS_MISSING = {
     "SymPy's parsers and printers": """parse_expr pprint pretty latex mathml srepr lambdify
         ccode pycode fcode""",
     "matrices that store only what isn't zero": "SparseMatrix ImmutableMatrix MatrixSymbol",
-    "partitions as objects": "partition",
+    "a table of primes that every part of a program changes": "sieve",
 }
 NEEDS = {name: what for what, names in _WHAT_IS_MISSING.items() for name in names.split()}
 

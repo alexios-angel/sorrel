@@ -115,16 +115,20 @@ pub fn read_expression<'py>(
 }
 
 /// The value of a function that is given by its name, such as `binomial`. A name without a meaning gives an
-/// expression with an unknown function.
+/// expression with an unknown function, and so does any name with `evaluate=False`.
 #[pyfunction]
-#[pyo3(signature = (name, *arguments, **limits))]
+#[pyo3(signature = (name, *arguments, evaluate=true, **limits))]
 pub fn call_function<'py>(
     name: &str,
     arguments: &Bound<'py, PyTuple>,
+    evaluate: bool,
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
     let py = arguments.py();
     let parts = arguments.iter().map(|x| expr_argument(&x)).collect::<PyResult<Vec<_>>>()?;
+    if !evaluate {
+        return wrap_expr(py, Expr::function(name, parts).map_err(Failure)?);
+    }
     wrap_expr(py, run(py, read_limits(limits)?, |limits| call(name, &parts, limits))?)
 }
 
