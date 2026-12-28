@@ -11,7 +11,7 @@ use sorrel_base::{Error, Limits, Result};
 use sorrel_int::{Fraction, Integer};
 use sorrel_mpoly::{MPoly, MPolyRing, Order};
 use sorrel_ring::{QQ, Rationals, Ring};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Expressions as polynomials in the same variables, with fractions as coefficients.
 ///
@@ -32,6 +32,8 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(Clone, Debug)]
 pub struct Polynomials {
     generators: Vec<Expr>,
+    /// How many of them were given. The others belong to the coefficients then.
+    given: usize,
     ring: MPolyRing<Rationals>,
     polys: Vec<MPoly<Fraction>>,
 }
@@ -137,9 +139,16 @@ fn check_coefficients(generators: &[Expr]) -> Result<()> {
     Ok(())
 }
 
-/// The polynomials in these variables. Their names are the texts of the generators, except that two symbols
-/// may have the same name.
-fn ring_of(generators: &[Expr]) -> Result<MPolyRing<Rationals>> {
+/// Different names for variables that stand for these generators: their texts. Two symbols may have the same
+/// name, so what a variable stands for is told by its place and not by its name.
+///
+/// ```
+/// use sorrel_expr::{Expr, Facts, variable_names};
+/// let x = [Expr::symbol("x"), Expr::symbol_with("x", Facts::new(&[("real", true)])?)];
+/// assert_eq!(variable_names(&x), ["x", "x'"]);
+/// # Ok::<(), sorrel_base::Error>(())
+/// ```
+pub fn variable_names(generators: &[Expr]) -> Vec<String> {
     let mut names: Vec<String> = Vec::with_capacity(generators.len());
     for generator in generators {
         let mut name = generator.to_string();
@@ -148,7 +157,11 @@ fn ring_of(generators: &[Expr]) -> Result<MPolyRing<Rationals>> {
         }
         names.push(name);
     }
-    MPolyRing::new(QQ, names, Order::Lex)
+    names
+}
+
+fn ring_of(generators: &[Expr]) -> Result<MPolyRing<Rationals>> {
+    MPolyRing::new(QQ, variable_names(generators), Order::Lex)
 }
 
 /// The polynomial with these terms, where the generator i is in the place `places[i]`.
@@ -219,12 +232,51 @@ impl Polynomials {
         let ring = ring_of(&generators)?;
         let polys = terms.into_iter().map(|terms| assemble(&ring, terms, &places, limits));
         let polys = polys.collect::<Result<_>>()?;
-        Ok(Polynomials { generators, ring, polys })
+        Ok(Polynomials { generators, given: given.len(), ring, polys })
+    }
+
+    /// A polynomial whose terms are known: the exponents of all generators, and the numbers. The first
+    /// `given` generators are the ones that somebody asked for, and 0 stands for all of them.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::{Expr, Polynomials};
+    /// use sorrel_int::Fraction;
+    /// let generators = ["x", "y"].map(Expr::symbol);
+    /// let terms = [(vec![2, 1], Fraction::ONE), (vec![0, 0], Fraction::from(-3))];
+    /// let f = Polynomials::from_terms(&generators, 0, terms)?;
+    /// let text = f.expression(&f.polys()[0], &Limits::none())?.to_string();
+    /// assert_eq!(text, "x**2*y - 3");
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn from_terms(
+        generators: &[Expr],
+        given: usize,
+        terms: impl IntoIterator<Item = (Vec<u64>, Fraction)>,
+    ) -> Result<Polynomials> {
+        let ring = ring_of(generators)?;
+        let polys = vec![ring.from_terms(terms)?];
+        Ok(Polynomials { generators: generators.to_vec(), given, ring, polys })
     }
 
     /// What the variables stand for.
     pub fn generators(&self) -> &[Expr] {
         &self.generators
+    }
+
+    /// The generators that don't belong to the coefficients: the given ones, or all if none were given.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::{Expr, Polynomials};
+    /// let (x, a) = (Expr::symbol("x"), Expr::symbol("a"));
+    /// let f = [a.times(&x)?];
+    /// assert_eq!(Polynomials::new(&f, &[], &Limits::none())?.variables(), [x.clone(), a]);
+    /// assert_eq!(Polynomials::new(&f, &[x.clone()], &Limits::none())?.variables(), [x]);
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn variables(&self) -> &[Expr] {
+        &self.generators[..if self.given == 0 { self.generators.len() } else { self.given }]
     }
 
     /// The ring that the polynomials are from.
@@ -237,9 +289,51 @@ impl Polynomials {
         &self.polys
     }
 
-    /// The expression that a polynomial from this ring stands for.
+    /// Another polynomial from the same ring, with the same generators.
+    pub(crate) fn with(&self, f: MPoly<Fraction>) -> Polynomials {
+        let (generators, ring) = (self.generators.clone(), self.ring.clone());
+        Polynomials { generators, given: self.given, ring, polys: vec![f] }
+    }
+
+    /// The coefficient of each product of powers of the given generators, by their exponents.
+    pub(crate) fn coefficients(
+        &self,
+        f: &MPoly<Fraction>,
+    ) -> Result<BTreeMap<Vec<u64>, MPoly<Fraction>>> {
+        let mut parts: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (mut exponents, number) in self.ring.terms(f) {
+            let mut own = vec![0; exponents.len()];
+            own[..self.given].swap_with_slice(&mut exponents[..self.given]);
+            parts.entry(own).or_default().push((exponents, number.clone()));
+        }
+        let parts = parts.into_iter();
+        parts.map(|(own, terms)| Ok((own, self.ring.from_terms(terms)?))).collect()
+    }
+
+    /// The expression that a polynomial from this ring stands for. If generators were given, the sum has
+    /// one term for each product of their powers.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::{Expr, Polynomials};
+    /// let limits = Limits::none();
+    /// let f = Expr::read("a*x**2 + 2*x**2 + a*x + 1", &limits)?;
+    /// let polys = Polynomials::new(&[f], &[Expr::symbol("x")], &limits)?;
+    /// let text = polys.expression(&polys.polys()[0], &limits)?.to_string();
+    /// assert_eq!(text, "a*x + x**2*(a + 2) + 1");
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
     pub fn expression(&self, f: &MPoly<Fraction>, limits: &Limits) -> Result<Expr> {
-        to_expression(&self.ring, f, &self.generators, limits)
+        let flat = |f: &MPoly<Fraction>| to_expression(&self.ring, f, &self.generators, limits);
+        if self.given == 0 || self.given == self.generators.len() {
+            return flat(f);
+        }
+        let mut terms = Vec::new();
+        for (exponents, coefficient) in self.coefficients(f)? {
+            let powers = self.ring.from_terms([(exponents, Fraction::ONE)])?;
+            terms.push(flat(&coefficient)?.times(&flat(&powers)?)?);
+        }
+        Expr::sum(&terms)
     }
 }
 

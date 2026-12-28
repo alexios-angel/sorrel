@@ -267,8 +267,14 @@ impl Expr {
             // Here the number in a sum or in front of a product is a part as well.
             Kind::Sum(_) | Kind::Product(_) => {
                 limits.check()?;
-                let parts = self.parts()?.iter().map(change).collect::<Result<Vec<_>>>()?;
-                if self.is_sum() { Expr::sum(&parts) } else { Expr::product(&parts, limits) }
+                let before = self.parts()?;
+                let parts = before.iter().map(change).collect::<Result<Vec<_>>>()?;
+                match self.is_sum() {
+                    // Built again, 2*(x + 3) would become 2*x + 6.
+                    _ if parts == before => Ok(self.clone()),
+                    true => Expr::sum(&parts),
+                    false => Expr::product(&parts, limits),
+                }
             }
             _ => self.map_parts(limits, &mut change),
         }
