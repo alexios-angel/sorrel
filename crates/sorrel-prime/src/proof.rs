@@ -45,6 +45,51 @@ pub fn is_prime(n: &Integer, limits: &Limits) -> Result<bool> {
     }
 }
 
+/// The smallest prime above `n`, proven.
+///
+/// A candidate that can neither be proven nor refuted is refused by name; `next_probable_prime`
+/// gives it without a proof.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_int::Integer;
+/// let n = Integer::from(10).power(30);
+/// assert_eq!(sorrel_prime::next_prime(&n, &Limits::none()), Ok(n + 57));
+/// ```
+pub fn next_prime(n: &Integer, limits: &Limits) -> Result<Integer> {
+    let mut from = n.clone();
+    loop {
+        // A composite number here would be one that the test of Baillie, Pomerance, Selfridge and
+        // Wagstaff takes for a prime. None is known, and the next candidate would be the answer.
+        let candidate = crate::next_probable_prime(&from, limits)?;
+        if is_prime(&candidate, limits)? {
+            return Ok(candidate);
+        }
+        from = candidate;
+    }
+}
+
+/// The largest prime below `n`, proven, or nothing when there is none, which is below 3.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_int::Integer;
+/// let n = Integer::from(10).power(30);
+/// assert_eq!(sorrel_prime::previous_prime(&n, &Limits::none()), Ok(Some(n - 11)));
+/// ```
+pub fn previous_prime(n: &Integer, limits: &Limits) -> Result<Option<Integer>> {
+    let mut from = n.clone();
+    loop {
+        let Some(candidate) = crate::previous_probable_prime(&from, limits)? else {
+            return Ok(None);
+        };
+        if is_prime(&candidate, limits)? {
+            return Ok(Some(candidate));
+        }
+        from = candidate;
+    }
+}
+
 /// Proves a probable prime with the factors of n - 1, or refuses by name.
 fn prove(n: &Integer, limits: &Limits) -> Result<bool> {
     if n.bits() > PROVABLE_BITS {
@@ -89,6 +134,22 @@ mod tests {
             assert!(is_prime(&n, &none).unwrap(), "{n}");
             assert!(!is_prime(&(&n + 2), &none).unwrap(), "{n} + 2");
         }
+    }
+
+    #[test]
+    fn proven_primes_next_to_a_number() {
+        let none = Limits::none();
+        // Above the bases, so that the factors of n - 1 have to prove the answers.
+        let n = Integer::from(10).power(25);
+        let next = next_prime(&n, &none).unwrap();
+        let previous = previous_prime(&n, &none).unwrap().unwrap();
+        // Every number in between is composite, and the answers themselves are prime.
+        for (p, step) in [(next, 1), (previous, -1)] {
+            let mut between = (1..).map(|k| &n + k * step).take_while(|m| m != &p);
+            assert!(between.all(|m| primality(&m, &none) == Ok(Primality::Composite)), "{p}");
+            assert!(is_prime(&p, &none).unwrap(), "{p}");
+        }
+        assert_eq!(previous_prime(&Integer::from(2), &none), Ok(None));
     }
 
     #[test]

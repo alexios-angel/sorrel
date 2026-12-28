@@ -153,20 +153,61 @@ pub fn next_probable_prime(n: &Integer, limits: &Limits) -> Result<Integer> {
     if let Some(p) = n.to_u64().and_then(next_prime_word) {
         return Ok(Integer::from(p));
     }
-    let bound = (n.bits().saturating_mul(n.bits()) / 4).clamp(1 << 10, 1 << 20);
-    let primes: Vec<u64> = Primes::new(3, bound as u64, limits).collect::<Result<_>>()?;
+    let primes = sieving_primes(n, limits)?;
     let mut start = if n.is_even() { n + 1 } else { n + 2 };
     loop {
-        if let Some(p) = first_in_window(&start, &primes, limits)? {
+        let places = survivors(&start, &primes, limits)?;
+        if let Some(p) = passing(&start, places.into_iter(), limits)? {
             return Ok(p);
         }
         start += 2 * WINDOW as i64;
     }
 }
 
-/// The first of the odd numbers start + 2k of a window that passes the test, if one does.
-fn first_in_window(start: &Integer, primes: &[u64], limits: &Limits) -> Result<Option<Integer>> {
-    for k in survivors(start, primes, limits)? {
+/// The largest number below `n` that passes the test of Baillie, Pomerance, Selfridge and
+/// Wagstaff, or nothing when there is none, which is below 3. Below 2^64 it is the prime before n.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_int::Integer;
+/// use sorrel_prime::previous_probable_prime;
+/// let n = Integer::from(10).power(30);
+/// assert_eq!(previous_probable_prime(&n, &Limits::none()), Ok(Some(n - 11)));
+/// ```
+pub fn previous_probable_prime(n: &Integer, limits: &Limits) -> Result<Option<Integer>> {
+    if let Some(word) = n.to_u64() {
+        return Ok(previous_prime_word(word).map(Integer::from));
+    }
+    if n.is_negative() {
+        return Ok(None);
+    }
+    let primes = sieving_primes(n, limits)?;
+    let mut high = if n.is_even() { n - 1 } else { n - 2 };
+    loop {
+        // The window reaches down from the highest odd number that is left.
+        let low = &high - 2 * (WINDOW as i64 - 1);
+        let places = survivors(&low, &primes, limits)?;
+        if let Some(p) = passing(&low, places.into_iter().rev(), limits)? {
+            return Ok(Some(p));
+        }
+        high = low - 2;
+    }
+}
+
+/// The primes that the odd numbers next to a number are sieved with first, so that few of them are
+/// tested. The bound grows with the square of the size of n, as the cost of one test does roughly.
+fn sieving_primes(n: &Integer, limits: &Limits) -> Result<Vec<u64>> {
+    let bound = (n.bits().saturating_mul(n.bits()) / 4).clamp(1 << 10, 1 << 20);
+    Primes::new(3, bound as u64, limits).collect()
+}
+
+/// The first of the odd numbers start + 2k at the given places that passes the test, if one does.
+fn passing(
+    start: &Integer,
+    places: impl Iterator<Item = usize>,
+    limits: &Limits,
+) -> Result<Option<Integer>> {
+    for k in places {
         let candidate = start + 2 * k as i64;
         if probable_primality(&candidate, limits)? == Primality::ProbablePrime {
             return Ok(Some(candidate));
@@ -250,6 +291,20 @@ mod tests {
         }
         assert_eq!(next_prime_word(LAST_WORD_PRIME - 1), Some(LAST_WORD_PRIME));
         assert_eq!(previous_prime_word(u64::MAX), Some(LAST_WORD_PRIME));
+    }
+
+    #[test]
+    fn previous_probable_primes_of_long_numbers() {
+        let two = Integer::from(2);
+        let previous = |n: &Integer| previous_probable_prime(n, &NONE).unwrap().unwrap();
+        // Nothing lies between the largest prime below 2^64 and the smallest one above it.
+        assert_eq!(previous(&(two.power(64) + 13)), Integer::from(LAST_WORD_PRIME));
+        let n = two.power(200);
+        let p = previous(&n);
+        let mut between = (1..).map(|k| &n - k).take_while(|m| m > &p);
+        assert!(between.all(|m| probable_primality(&m, &NONE) == Ok(Primality::Composite)));
+        assert_eq!(probable_primality(&p, &NONE), Ok(Primality::ProbablePrime));
+        assert_eq!(previous_probable_prime(&Integer::from(-5), &NONE), Ok(None));
     }
 
     #[test]

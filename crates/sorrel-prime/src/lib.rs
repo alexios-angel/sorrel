@@ -36,10 +36,10 @@ pub use order::{
 };
 pub use powers::{multiplicity, perfect_power};
 pub use primality::{
-    Primality, next_prime_word, next_probable_prime, previous_prime_word, primality,
-    probable_primality,
+    Primality, next_prime_word, next_probable_prime, previous_prime_word, previous_probable_prime,
+    primality, probable_primality,
 };
-pub use proof::is_prime;
+pub use proof::{is_prime, next_prime, previous_prime};
 pub use roots::{is_quad_residue, quadratic_residues, sqrt_mod};
 pub use sieve::Primes;
 pub use word::factor_word;
