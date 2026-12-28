@@ -119,7 +119,8 @@ pub fn factor<R: Factor>(
 }
 
 /// The square-free factorisation f = u a_1 a_2^2 a_3^3 ..., as the unit u and the parts a_i that
-/// aren't 1 with their exponents i. The parts have no square factors and nothing in common.
+/// aren't 1 with their exponents i, the lowest exponent first. The parts have no square factors and
+/// nothing in common.
 ///
 /// ```
 /// use sorrel_base::Limits;

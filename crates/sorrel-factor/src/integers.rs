@@ -45,7 +45,7 @@ pub(crate) fn square_free_of_integers(
         return Ok(Factorization::new(Integer::ZERO, Vec::new()));
     }
     let (unit, f) = ring.primitive_part(f);
-    Ok(Factorization::new(unit, square_free_integers(&ring, &f, limits)?))
+    Ok(Factorization::by_exponents(unit, square_free_integers(&ring, &f, limits)?))
 }
 
 /// The parts a_i with their exponents i of f = a_1 a_2^2 a_3^3 ..., without the parts that are 1, for f

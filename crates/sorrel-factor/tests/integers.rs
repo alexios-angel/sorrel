@@ -247,6 +247,7 @@ fn square_free_parts() {
         let f = multiply(&ring().power_within(&h, 2, &NONE).unwrap(), &g);
         let parts = square_free(&ring(), &f, &NONE).unwrap();
         assert_eq!(parts.product(&ring(), &NONE), Ok(f.clone()));
+        assert!(parts.factors.windows(2).all(|pair| pair[0].1 < pair[1].1));
         for (part, _) in &parts.factors {
             let slope = ring().derivative(part);
             assert_eq!(ring().gcd(part, &slope, &NONE).unwrap().len(), 1);

@@ -72,7 +72,8 @@ impl Factor for Rationals {
     }
 }
 
-/// A factorisation of the numerators as one of the fractions, with the denominator in the unit.
+/// A factorisation of the numerators as one of the fractions, with the denominator in the unit. The
+/// factors keep their order.
 fn over_fractions(
     factors: Factorization<Integers>,
     denominator: Integer,
@@ -80,5 +81,5 @@ fn over_fractions(
     let unit = Fraction::new(factors.unit, denominator)?;
     let each = factors.factors.into_iter();
     let factors = each.map(|(g, e)| (g.into_iter().map(Fraction::from).collect(), e)).collect();
-    Ok(Factorization::new(unit, factors))
+    Ok(Factorization { unit, factors })
 }

@@ -9,7 +9,8 @@ use sorrel_ring::Ring;
 /// Over a finite field each factor has 1 as its highest coefficient. Over the integers and the fractions each
 /// factor has integer coefficients without a common divisor and a highest coefficient above zero, and
 /// the unit takes the rest. The factors come in a fixed order, the one of SymPy: by degree, then by
-/// exponent, then by their coefficients from the highest one down.
+/// exponent, then by their coefficients from the highest one down. The parts of a square-free
+/// factorisation come by their exponents, which differ.
 ///
 /// ```
 /// use sorrel_base::Limits;
@@ -39,6 +40,15 @@ impl<R: Ring<Element: Ord>> Factorization<R> {
             by_size.then_with(|| f.iter().rev().cmp(g.iter().rev()))
         });
         Factorization { unit, factors }
+    }
+
+    /// The parts of a square-free factorisation in their fixed order.
+    pub(crate) fn by_exponents(
+        unit: R::Element,
+        mut parts: Vec<(Poly<R>, usize)>,
+    ) -> Factorization<R> {
+        parts.sort_by_key(|(_, exponent)| *exponent);
+        Factorization { unit, factors: parts }
     }
 }
 
