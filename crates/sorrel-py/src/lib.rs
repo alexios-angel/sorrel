@@ -11,6 +11,7 @@ mod convert;
 mod element;
 mod entries;
 mod errors;
+mod expression;
 mod factor;
 mod integer;
 mod matrix;
@@ -35,6 +36,8 @@ mod _native {
     #[pymodule_export]
     use crate::errors::{LimitReached, Unsupported};
     #[pymodule_export]
+    use crate::expression::{PyExpr, PySymbol, call_function, in_order, read_expression};
+    #[pymodule_export]
     use crate::factor::{PyFactorization, cyclotomic_poly};
     #[pymodule_export]
     use crate::integer::PyInteger;
@@ -51,6 +54,7 @@ mod _native {
 
     #[pymodule_init]
     fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+        crate::expression::add_constants(module)?;
         crate::ring::add_constants(module)
     }
 }

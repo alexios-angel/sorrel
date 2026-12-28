@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" role="img" aria-labelledby="title">
+  <title id="title">Sorrel: exact mathematics, without rounding and without guessing</title>
+  <!-- A leaf of red-veined sorrel. Its veins branch like a formula, and sap runs from the stem to the tips. -->
+  <defs>
+    <linearGradient id="forest" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0c1712"/>
+      <stop offset="1" stop-color="#1d2b1c"/>
+    </linearGradient>
+    <linearGradient id="rust" gradientUnits="userSpaceOnUse" x1="80" y1="70" x2="560" y2="220">
+      <stop offset="0" stop-color="#ffb186"/>
+      <stop offset="0.5" stop-color="#f4683f"/>
+      <stop offset="1" stop-color="#d23b30"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0.2" x2="1" y2="0.8">
+      <stop offset="0" stop-color="#4f8a3a"/>
+      <stop offset="0.55" stop-color="#7fb548"/>
+      <stop offset="1" stop-color="#b3d65c"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.04"/>
+    </pattern>
+    <path id="outline" d="M0 0C20 -52 88 -98 190 -98C300 -98 384 -48 440 0C384 46 300 94 190 94C88 94 20 50 0 0Z"/>
+    <clipPath id="leaf"><use href="#outline"/></clipPath>
+    <path id="middle" d="M-86 92C-66 40 -34 8 0 0H436" fill="none" stroke-linecap="round"/>
+    <g id="sides" fill="none" stroke-linecap="round">
+      <path d="M36 0C56 -26 62 -58 62 -100M92 0C116 -30 126 -64 130 -110M152 0C178 -30 194 -62 204 -110
+               M214 0C242 -28 262 -56 278 -100M278 0C304 -22 326 -44 348 -80M340 0C362 -14 382 -26 404 -44"/>
+      <path d="M58 0C76 24 84 54 86 100M118 0C142 28 154 60 160 110M182 0C208 28 226 60 238 110
+               M246 0C274 24 296 50 314 94M308 0C334 18 356 36 378 64"/>
+      <path stroke-width="1.8" d="M53 -30C40 -40 32 -48 26 -62M117 -32C100 -46 92 -58 88 -78M181 -34C166 -50 160 -62 158 -82
+               M247 -34C234 -50 230 -62 230 -80M309 -27C300 -40 298 -50 298 -64
+               M76 27C62 38 54 46 48 60M144 31C128 44 120 54 114 74M210 32C196 46 190 58 186 76M278 28C266 40 262 50 260 64"/>
+    </g>
+  </defs>
+  <style>
+    .sap { stroke-dasharray: 26 900; stroke-dashoffset: 26; animation: rise 7s linear infinite; }
+    .late { animation-name: spread; }
+    @keyframes rise { from { stroke-dashoffset: 26 } 70%, to { stroke-dashoffset: -620 } }
+    @keyframes spread { 0%, 25% { stroke-dashoffset: 26 } 50%, to { stroke-dashoffset: -150 } }
+    @media (prefers-reduced-motion: reduce) { .sap { animation: none; opacity: 0 } }
+  </style>
+  <rect width="1280" height="320" rx="24" fill="url(#forest)"/>
+  <rect width="1280" height="320" rx="24" fill="url(#grid)"/>
+  <text x="80" y="62" fill="#b3d65c" font-size="20"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"
+        >a computer algebra system in pure Rust</text>
+  <!-- The name, in letters made of lines, so that no font is needed. -->
+  <g fill="none" stroke="url(#rust)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M146 136C140 122 128 116 114 116C98 116 86 124 86 137C86 150 98 155 115 159C134 163 148 169 148 184C148 198 134 206 116 206C100 206 88 200 83 187"/>
+    <circle cx="230" cy="161" r="45"/>
+    <path d="M318 206V116M318 156C318 130 334 116 358 116"/>
+    <path d="M402 206V116M402 156C402 130 418 116 442 116"/>
+    <path d="M463 163H553A45 45 0 1 0 540 193"/>
+    <path d="M602 206V76"/>
+  </g>
+  <text x="80" y="268" fill="#e8eddc" font-size="24"
+        font-family="ui-sans-serif, system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        >Exact mathematics. No rounding, and no guessing.</text>
+  <g transform="translate(772 238) rotate(-14)">
+    <use href="#outline" fill="url(#green)"/>
+    <path d="M-86 92C-66 40 -34 8 0 0" fill="none" stroke="#a8232c" stroke-width="9" stroke-linecap="round"/>
+    <g clip-path="url(#leaf)">
+      <path d="M0 0H440C384 46 300 94 190 94C88 94 20 50 0 0Z" fill="#0c1712" fill-opacity="0.14"/>
+      <use href="#middle" stroke="#a8232c" stroke-width="6"/>
+      <use href="#sides" stroke="#a8232c" stroke-width="4.5"/>
+      <use href="#middle" class="sap" stroke="#ffd7a8" stroke-width="3.5"/>
+      <use href="#sides" class="sap late" stroke="#ffd7a8" stroke-width="2.5"/>
+    </g>
+  </g>
+  <g fill="#e8eddc" fill-opacity="0.85" font-size="22" text-anchor="middle"
+     font-family="Georgia, 'Times New Roman', 'Liberation Serif', serif">
+    <text x="806" y="142" font-weight="bold">Z</text>
+    <text x="866" y="102" font-weight="bold">Q</text>
+    <text x="940" y="78"><tspan font-weight="bold">F</tspan><tspan dy="6" font-size="15" font-style="italic">p</tspan></text>
+    <text x="1020" y="68" font-style="italic">x<tspan dy="-8" font-size="15" font-style="normal">2</tspan></text>
+    <text x="1096" y="78">gcd</text>
+    <text x="1168" y="100">det</text>
+  </g>
+</svg>

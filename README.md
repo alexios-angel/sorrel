@@ -1,21 +1,127 @@
-# Sorrel
+<p align="center">
+  <img src="docs/banner.svg" width="100%" alt="Sorrel, a computer algebra system in pure Rust. Exact mathematics, no rounding and no guessing. Beside the name is a green leaf with rust-red veins.">
+</p>
 
-A computer algebra system in pure Rust, with Python bindings. It is meant to take over what FLINT,
-PARI/GP and SageMath are used for. Sorrel is a herb like sage, and the word for a rust-red horse,
-because it is built to run.
+<p align="center">
+  <a href="#licence"><img alt="Licence: LGPL-3.0-or-later" src="https://img.shields.io/badge/licence-LGPL--3.0--or--later-7fb548"></a>
+  <img alt="Rust 1.91 or later" src="https://img.shields.io/badge/Rust-1.91%2B-f4683f?logo=rust">
+  <img alt="Python 3.11 or later" src="https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white">
+  <img alt="No unsafe code" src="https://img.shields.io/badge/unsafe-none-7fb548">
+  <img alt="No C or C++ in the library" src="https://img.shields.io/badge/C%20and%20C%2B%2B-none-64748b">
+</p>
+
+<p align="center">
+  <a href="#new-here-">New here?</a> ·
+  <a href="#try-it-">Try it</a> ·
+  <a href="#take-a-tour-">Take a tour</a> ·
+  <a href="#what-works-">What works</a> ·
+  <a href="#under-the-hood-">Under the hood</a> ·
+  <a href="#why-believe-it-">Why believe it?</a> ·
+  <a href="#how-fast-">How fast?</a> ·
+  <a href="#hack-on-it-">Hack on it</a>
+</p>
+
+Sorrel computes with exact numbers, polynomials and matrices, from Python or from Rust. It is meant to
+take over what FLINT, PARI/GP and SageMath are used for. Sorrel is a herb like sage, and the word for a
+rust-red horse, because it is built to run. 🐎
+
+## One formula, three answers 🤯
+
+In 1988, Siegfried Rump wrote down a formula that looks harmless. A mainframe computed it in three
+precisions and got 1.1726 each time. All three were wrong, and your computer still falls for it:
 
 ```pycon
->>> from sorrel import GF, QQ, Matrix
->>> x = QQ["x"].gen()
->>> (x**2 - 1).gcd(x**3 - 1)
-x - 1
->>> x, y = QQ["x", "y"].gens()
->>> (x**2 - y**2).gcd(x**2 + x*y)
-x + y
->>> print(GF(7)(3) ** -1)
+>>> def rump(a, b):
+...     return (
+...         1335 * b**6 / 4
+...         + a**2 * (11 * a**2 * b**2 - b**6 - 121 * b**4 - 2)
+...         + 11 * b**8 / 2
+...         + a / (2 * b)
+...     )
+>>> rump(77617, 33096)
+1.1726039400531787
+
+```
+
+Write `77617.0` and `33096.0`, and you get something like -1,180,591,620,717,411,303,424 instead. Now the
+same function with Sorrel's numbers:
+
+```pycon
+>>> from sorrel import QQ
+>>> exact = rump(QQ(77617), QQ(33096))
+>>> print(exact, "is about", round(float(exact), 4))
+-54767/66192 is about -0.8274
+
+```
+
+So not even the sign was right. Python rounded at every step, and in the end only the mistakes were left.
+Sorrel rounds nothing. `QQ` stands for the fractions, and a fraction stays a fraction.
+
+| You are | Start here |
+|---|---|
+| 🌱 new to all this | [New here?](#new-here-) It takes three minutes |
+| 🎒 curious what it's good for | [Take a tour](#take-a-tour-): share a secret, look inside AES, find the end of a number with 209 quadrillion digits |
+| 🔬 a mathematician or an engineer | [What works](#what-works-), and [Under the hood](#under-the-hood-) with the paper behind each method |
+| 🏎️ here for the speed | [How fast?](#how-fast-) It also shows where Sorrel is slow |
+| 🔧 about to change something | [Hack on it](#hack-on-it-) |
+
+<details>
+<summary>🧭 <b>New words?</b> Ring, field, GF(p), determinant and others, in plain words</summary>
+
+| Word | What it is |
+|---|---|
+| exact | kept as 1/3, and never as 0.333333 |
+| polynomial | a sum such as x² − 3x + 2 |
+| matrix | a table of numbers. It can hold a list of equations, or a movement in space |
+| determinant, `det` | one number for a square matrix. If it isn't 0, the equations in the table have exactly one solution |
+| gcd | the greatest common divisor: 6 for 12 and 18 |
+| ring | things that you can add, subtract and multiply, such as the whole numbers (`ZZ`) or polynomials |
+| field | a ring where you can also divide by everything but 0, such as the fractions (`QQ`) |
+| mod n, `Zmod(n)` | only the remainder counts, as on a clock. Five hours after 10 o'clock it is 3 |
+| finite field, `GF(q)` | a field with only q elements. Encryption, QR codes and error correction run on them |
+| symbolic | with letters in place of numbers |
+
+</details>
+
+> [!NOTE]
+> Sorrel is young. There is no release yet, and names may still change. Formulas with letters, such as
+> `(x + y)**2`, work in Rust and come to Python next. Factoring, lattices, several variables and real
+> numbers with error bounds are being written. [What works](#what-works-) says exactly what is there.
+
+## New here? 🌱
+
+A calculator rounds. A computer algebra system doesn't:
+
+```pycon
+>>> 0.1 + 0.2 == 0.3
+False
+>>> QQ(1, 10) + QQ(2, 10) == QQ(3, 10)
+True
+
+```
+
+It also computes with things that no calculator knows. You only say where your numbers live:
+
+```pycon
+>>> from sorrel import GF, ZZ, Matrix, Zmod
+>>> ZZ(2) ** 100  # whole numbers of any size
+1267650600228229401496703205376
+>>> print(Zmod(12)(10) + 5)  # a clock: five hours after 10
+3
+>>> print(GF(7)(3) ** -1)  # modulo 7, where 3 * 5 = 15 = 1
 5
->>> print(Matrix(QQ, [[2, 1], [1, 3]]).inv())
-Matrix([[3/5, -1/5], [-1/5, 2/5]])
+>>> x = QQ["x"].gen()  # polynomials
+>>> (x**2 - 1).gcd(x**3 - 1)  # the largest one that divides both
+x - 1
+>>> table = Matrix(QQ, [[2, 1], [1, 3]])
+>>> print(table.solve([3, 4]))  # 2a + b = 3 and a + 3b = 4
+Matrix([[1], [1]])
+
+```
+
+And when you slip, it tells you what to write instead:
+
+```pycon
 >>> x ^ 2
 Traceback (most recent call last):
 TypeError: ^ is not a power in Python. Write a ** b instead
@@ -25,7 +131,346 @@ TypeError: 0.5 is a rounded number, and Sorrel is exact. Write QQ(1, 2) instead
 
 ```
 
-## Work on it
+Whatever Sorrel shows can be pasted back in. Where it can't answer, it says so and never guesses.
+
+## Try it 🚀
+
+You need [Rust](https://rustup.rs) 1.91 or later and [uv](https://docs.astral.sh/uv/). There is no C to
+compile and no library to install.
+
+```sh
+git clone https://github.com/alexios-angel/sorrel
+cd sorrel
+uv run python
+```
+
+The first start compiles Sorrel. For your own project, `pip install ./sorrel` does the same with all
+optimisations. That takes a few minutes, but only once.
+
+**In Rust**, take only the crates that you need:
+
+```toml
+[dependencies]
+sorrel-base = { git = "https://github.com/alexios-angel/sorrel" }
+sorrel-matrix = { git = "https://github.com/alexios-angel/sorrel" }
+sorrel-ring = { git = "https://github.com/alexios-angel/sorrel" }
+```
+
+```rust
+use sorrel_base::Limits;
+use sorrel_matrix::{Matrices, Matrix};
+use sorrel_ring::ZZ;
+
+let table = Matrix::new(2, 2, [2, 1, 1, 3].map(Into::into).to_vec()).unwrap();
+let determinant = Matrices::new(ZZ).determinant(&table, &Limits::none()).unwrap();
+assert_eq!(determinant, 5);
+```
+
+## Take a tour 🧭
+
+Open what you're curious about. Each example runs as a test, so what you see is what you get.
+
+<details>
+<summary>🍕 <b>What comes after 1, 2, 4, 8, 16?</b> Finding a rule behind numbers</summary>
+
+Put points on a circle, and connect each one with all the others. With 1, 2, 3, 4 and 5 points you get 1,
+2, 4, 8 and 16 pieces. So with 6 points it's 32, isn't it? Let's ask for the polynomial of degree 4 that
+goes through these five values:
+
+```pycon
+>>> from sorrel import QQ, Matrix
+>>> powers = Matrix(QQ, [[n**k for k in range(5)] for n in range(1, 6)])
+>>> x = QQ["x"].gen()
+>>> rule = sum(c * x**k for k, [c] in enumerate(powers.solve([1, 2, 4, 8, 16]).tolist()))
+>>> rule
+x**4/24 - x**3/4 + 23*x**2/24 - 3*x/4 + 1
+>>> [int(rule(n)) for n in range(1, 9)]
+[1, 2, 4, 8, 16, 31, 57, 99]
+
+```
+
+It's 31, and that is what you get when you draw it. This is
+[Moser's circle problem](https://en.wikipedia.org/wiki/Dividing_a_circle_into_areas), a classic warning
+against guessing from the first few numbers.
+
+</details>
+
+<details>
+<summary>🐇 <b>How does a number end that nobody can write down?</b> Fibonacci's rabbits</summary>
+
+In the row 1, 1, 2, 3, 5, 8, … each number is the sum of the two before it. The one at place
+1,000,000,000,000,000,000 has 208,987,640,249,978,734 digits. No disk can hold them, but here are the
+last nine:
+
+```pycon
+>>> from sorrel import Matrix, Zmod
+>>> step = Matrix(Zmod(10**9), [[1, 1], [1, 0]])
+>>> print((step**10**18)[0, 1])
+560546875
+
+```
+
+One step along the row is a product with this small matrix. Squaring sixty times is enough for 10¹⁸ steps,
+and modulo 10⁹ no number ever gets longer than nine digits.
+
+</details>
+
+<details>
+<summary>🔐 <b>Can five people keep a secret that takes three of them to open?</b> A finite field</summary>
+
+Hide the number in a polynomial of degree 2, and give everybody one point of it. Three points are enough
+to find the polynomial. Two points say nothing at all about the secret, because every number still fits.
+
+```pycon
+>>> from sorrel import GF, Matrix
+>>> field = GF(2**61 - 1)
+>>> hidden = field["x"]([20261228, 1234567890123, 9876543210987])  # the last two are random
+>>> share = {person: hidden(person) for person in (1, 2, 3, 4, 5)}
+>>> three = [2, 3, 5]
+>>> powers = Matrix(field, [[1, n, n**2] for n in three])
+>>> print(powers.solve([share[n] for n in three])[0, 0])
+20261228
+
+```
+
+This is from Shamir, "How to share a secret", 1979. It only works this well in a finite field, where
+nothing is larger or closer than anything else.
+
+</details>
+
+<details>
+<summary>🌐 <b>What does your browser do with every byte?</b> The field inside AES</summary>
+
+AES, which encrypts most of the web, treats a byte as one of the 256 elements of a field. Each one but 0
+has an inverse:
+
+```pycon
+>>> from sorrel import GF, Matrix
+>>> field = GF(2, 8, modulus=[1, 1, 0, 1, 1, 0, 0, 0, 1])  # x**8 + x**4 + x**3 + x + 1
+>>> def byte(n):
+...     return field([n >> bit & 1 for bit in range(8)])
+>>> def number(a):
+...     return sum(int(c) << bit for bit, c in enumerate(a.lift().coefficients()))
+>>> print(byte(0x53) * byte(0xCA))
+1
+
+```
+
+To encrypt, AES multiplies each column of four bytes by a matrix. To decrypt, it needs the inverse of that
+matrix, and the standard lists it as 0e, 0b, 0d, 09. Is that right?
+
+```pycon
+>>> mix = [[2, 3, 1, 1], [1, 2, 3, 1], [1, 1, 2, 3], [3, 1, 1, 2]]
+>>> inverse = Matrix(field, [[byte(n) for n in row] for row in mix]).inv()
+>>> [f"{number(a):02x}" for a in inverse.tolist()[0]]
+['0e', '0b', '0d', '09']
+
+```
+
+</details>
+
+<details>
+<summary>💥 <b>Which matrix is too much for floating-point numbers?</b> Hilbert's</summary>
+
+It has 1, 1/2, 1/3, … in its first row, 1/2, 1/3, 1/4, … in the second, and so on. With 14 rows, a tiny
+change in the input can become more than 10¹⁹ times as large in the inverse. A `float` has 16 digits, so
+none of them is left. The true inverse has only whole numbers:
+
+```pycon
+>>> from sorrel import QQ, Matrix
+>>> hilbert = Matrix(QQ, [[QQ(1, i + j + 1) for j in range(14)] for i in range(14)])
+>>> inverse = hilbert.inv()
+>>> print(inverse[0, 0], inverse[0, 1], inverse[13, 13])
+196 -19110 2920656969720000
+>>> hilbert * inverse == Matrix(QQ, [[int(i == j) for j in range(14)] for i in range(14)])
+True
+
+```
+
+</details>
+
+<details>
+<summary>🐍 <b>How does it get along with the rest of Python?</b> NumPy, limits and Ctrl-C</summary>
+
+`int`, `Fraction` and NumPy arrays go in and out without extra steps:
+
+```pycon
+>>> import numpy
+>>> from fractions import Fraction
+>>> from sorrel import GF, LimitReached, Matrix
+>>> print(Matrix([[Fraction(1, 2), 1], [1, 3]]).det())
+1/2
+>>> a = Matrix(GF(97), numpy.arange(1, 5).reshape(2, 2))
+>>> numpy.asarray(a.inv())
+array([[95,  1],
+       [50, 48]])
+
+```
+
+Every call that may take long has limits, and Ctrl-C stops it. Other threads go on meanwhile.
+
+```pycon
+>>> large = Matrix([[(3 * i + 5 * j) ** 200 for j in range(200)] for i in range(200)])
+>>> try:
+...     large.charpoly(seconds=0.1, megabytes=500)
+... except LimitReached as reason:
+...     print(reason)
+the time limit was reached
+
+```
+
+</details>
+
+## What works 🧱
+
+Everything here is written in Rust. The level says how an area compares with FLINT: *level* is as fast,
+*close* takes at most twice as long, and *correct* means that at least one benchmark takes longer. One slow
+benchmark is enough, see [How fast?](#how-fast-)
+
+| Area | What works | What doesn't yet | Level |
+|---|---|---|---|
+| Integers | arithmetic, gcd, roots, powers modulo n, text; primes below 2⁶⁴ | factoring, larger primes | correct |
+| Fractions | arithmetic, rounding, to and from `Fraction` | | correct |
+| Integers mod n, GF(p) | arithmetic, inverses, powers | square roots, logarithms | correct |
+| GF(pᵏ) | arithmetic, standard and own moduli, lifting | maps between two such fields | correct |
+| Polynomials in one variable mod p | arithmetic, gcd, resultant, values, powers modulo f, irreducibility; interpolation only from Rust | factoring | correct |
+| The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition; interpolation only from Rust | factoring, several variables | correct |
+| Matrices mod p | product, determinant, inverse, solving, rank, echelon form, kernel, characteristic polynomial | eigenvalues | close |
+| The same over ZZ, QQ | the same | Hermite and Smith forms, lattice reduction | correct |
+| Calls from Python | `int`, `Fraction` and NumPy arrays go in and out; limits on time and memory; Ctrl-C | | correct |
+| Formulas, only from Rust | sums, products, powers and roots of symbols; `expand`, derivatives, substitution; reading and writing them as SymPy does | Python, `factor`, `sin` and other functions, solving, integrals | not measured |
+
+## Under the hood 🔬
+
+Sorrel is a row of small crates. Each one knows only those to its left, and `base`, which has the errors
+and the limits:
+
+```mermaid
+flowchart LR
+    word["<b>word</b><br>loops over<br>64-bit words"] --> int["<b>int</b><br>integers,<br>fractions"]
+    int --> ring["<b>ring</b><br>what a ring is,<br>ZZ, QQ, GF(p)"]
+    ring --> poly["<b>poly</b><br>polynomials"]
+    poly --> finite["<b>finite</b><br>GF(p^k)"]
+    finite --> matrix["<b>matrix</b><br>matrices"]
+    matrix --> py["<b>py</b><br>Python"]
+    int --> expr["<b>expr</b><br>formulas"]
+```
+
+Four ideas carry the rest:
+
+- **A ring is a value, and its elements are plain data.** A matrix with a million entries modulo p stores
+  p once. Algorithms ask for the weakest trait that is enough, so the same code works for fractions, for
+  GF(p) and for the ring that you add yourself.
+- **Python decides once per call.** At the edge there is one list of rings. A call picks the Rust function
+  for its ring, and from there on all types are fixed.
+- **A hot loop is written once, in MLIR.** A tool turns it into safe Rust, and the compiler turns that into
+  the vector instructions of each processor.
+- **Nothing is global.** Limits are an argument, and so are threads. There are no hidden caches and no
+  settings that one part of a program could change for another.
+
+<details>
+<summary>📚 <b>Which method does what</b>, and the paper behind it</summary>
+
+The size of the input decides between the methods of a row, and measurements say where to switch.
+
+| Part | Method | From |
+|---|---|---|
+| words mod n | a precomputed inverse; for odd n, Montgomery's form | Möller and Granlund 2011; Montgomery 1985 |
+| primes below 2⁶⁴ | a strong test to base 2, and a strong Lucas test. No number in this range passes both by mistake | Baillie, Pomerance, Selfridge, Wagstaff; checked by Feitsma and Galway 2013 |
+| long products | digit by digit; Karatsuba; transforms modulo several primes | Karatsuba and Ofman 1962; Bernstein 2001 |
+| the transform, with fused multiply-add | residues as `f64`, and never rounded | van der Hoeven, Lecerf and Quintin 2016 |
+| the transform, without it | residues as `u64` | Harvey 2014 |
+| long divisions | by halves | Brent and Zimmermann 2010 |
+| gcd of integers | Lehmer's steps; half-gcd | Jebelean 1995; Möller 2008 |
+| square roots | by halves, with one division for each | Zimmermann 1999 |
+| gcd of polynomials over a field | Euclid; half-gcd | Thull and Yap 1990 |
+| gcd and resultant over ZZ, QQ | modulo several primes | Brown 1971 |
+| values and interpolation | a tree of products | Fiduccia 1972 |
+| GF(pᵏ) | tables of logarithms while the field is small; Kronecker's substitution above that | Huber 1990; von zur Gathen and Gerhard 2013 |
+| products of matrices | tiles that fit into the caches; modulo 2, the four Russians | Goto and van de Geijn 2008; Arlazarov and others 1970 |
+| elimination mod p | by halves of the columns, so that products do the work | Jeannerod, Pernet and Storjohann 2013 |
+| linear equations over ZZ, QQ | digits in base p, then fractions from them | Dixon 1982; Wang 1981 |
+| determinants over ZZ | a large factor from random equations, the rest modulo primes | Abbott, Bronstein and Mulders 1999 |
+| matrices over any other ring | elimination with exact divisions, or no divisions at all | Bareiss 1968; Berkowitz 1984 |
+
+The full title is in a comment beside each function.
+
+</details>
+
+## Why believe it? 🔎
+
+A wrong answer is the worst thing that Sorrel could give you. So its answers are checked in four ways:
+
+- **Against others.** Sorrel answered 100,008 random questions, and each answer was compared with FLINT
+  3.6.0, PARI 2.17.2 or both. None differed. Formulas are compared with SymPy.
+- **Against itself.** Each ring has to obey its laws on random elements. Quotients are multiplied back,
+  and solutions are put into their equations.
+- **Against sloppy tests.** `tests/break.py` makes 65 mistakes in the code on purpose, one after the other.
+  A test noticed every one.
+- **Against surprises.** There is no `unsafe` code. Input that makes no sense is an error and never a
+  crash. Sorrel can't prove yet that a number above 2⁶⁴ is prime, so `GF(p)` refuses such a p until you
+  vouch for it with `check=False`.
+
+`./compare` asks all three programs the same questions, and prints each difference after making it as
+small as it can. Half of the questions go to the build for this processor, and half to the one for any
+x86-64 processor.
+
+```sh
+./compare --count 100000
+./compare Integers Matrices --seed monday
+./compare --planted
+```
+
+The last one makes two mistakes on purpose, and fails unless both are found.
+
+Where Sorrel has what [SymPy](https://sympy.org) has, it uses the same names. `./sympy` runs the examples
+from SymPy's documentation with nothing changed but the imports. Each one passes, or fails, or needs
+something that Sorrel refuses by its name.
+
+```sh
+./sympy
+./sympy "Number theory" --only factorint,isprime --long
+```
+
+## How fast? ⚡
+
+<p align="center">
+  <img src="docs/speed.svg" width="100%" alt="A chart with one dot for each of 84 benchmarks. Most take between 0.4 and 3 times as long as FLINT. Matrices modulo 2 and NumPy arrays are far faster, and decimal text and products of polynomials with fractions are the slowest. The table below has the numbers.">
+</p>
+
+FLINT has been tuned for almost twenty years, so *as fast as FLINT* is a high bar. Sorrel takes at most
+twice as long in 60 of 84 benchmarks, without any unsafe code. It isn't there yet for decimal text and for
+polynomials with fractions. Two dots flatter it: FLINT has no special code for matrices modulo 2, and its
+Python package doesn't know NumPy.
+
+Many cheap and old processors have no fast vector instructions. So each benchmark runs a second time
+as if on such a machine, with code for any x86-64 processor, one thread and 512 MB of memory:
+
+| Area | Slowest | Slowest, small machine | At most twice | At most twice, small machine |
+|---|---|---|---|---|
+| Integers | 10.7 | 5.7 | 17 of 27 | 15 of 27 |
+| Fractions | 3.2 | 2.7 | 2 of 3 | 2 of 3 |
+| Integers mod n | 2.1 | 1.9 | 4 of 5 | 5 of 5 |
+| GF(pᵏ) | 1.6 | 2.3 | 6 of 6 | 5 of 6 |
+| Polynomials mod p | 2.9 | 2.0 | 6 of 11 | 11 of 11 |
+| Polynomials over ZZ, QQ | 7.3 | 2.6 | 2 of 6 | 4 of 6 |
+| Matrices mod p | 1.4 | 1.8 | 8 of 8 | 8 of 8 |
+| Matrices over ZZ, QQ | 2.3 | 2.0 | 5 of 6 | 5 of 6 |
+| Calls from Python | 2.9 | 2.9 | 10 of 12 | 10 of 12 |
+
+The numbers say how many times as long Sorrel takes. The judges are FLINT 3.6.0, python-flint for calls
+from Python, and SymEngine for formulas. They run in a [podman](https://podman.io) image, which the first
+run makes in about half an hour. `./bench` compares times, memory and answers:
+
+```sh
+./bench --list
+./bench multiply gcd --setting small
+```
+
+The questions are in `benchmarks/questions.py`. They were fixed before any tuning, and none is ever
+changed or removed.
+
+## Hack on it 🔧
 
 You need [uv](https://docs.astral.sh/uv/), [Rust](https://rustup.rs),
 [cargo-deny](https://embarkstudios.github.io/cargo-deny/) and [pre-commit](https://pre-commit.com).
@@ -36,13 +481,13 @@ pre-commit install
 ./check
 ```
 
-## Add something
+`./check` runs everything that CI runs. The rest of this part shows the usual changes, one by one.
 
 Every new function gets an example that runs as a test, a test that checks its answers in a second way,
 an operation in `comparison/operations.py`, and a planned mistake in `tests/breaks.toml` that its tests
-have to notice. `tests/break.py` makes these mistakes one by one.
+have to notice.
 
-### A ring
+### Add a ring
 
 A ring is a small value, and its elements are plain data that don't know their ring. This one has the
 numbers a + b·i with integers a and b:
@@ -120,7 +565,7 @@ with coefficients in this ring.
 Python can use the rings in one list, at the end of `crates/sorrel-py/src/rings.rs`. A new one also needs
 its lines in the table of conversions, `crates/sorrel-py/src/convert.rs`.
 
-### An algorithm
+### Add an algorithm
 
 Ask for the weakest trait that is enough, so that it works for as many rings as possible:
 
@@ -152,7 +597,7 @@ assert_eq!(common_divisor(&ZZ, &list, &Limits::none()), Ok(Integer::from(6)));
 - An input that makes no sense is an `Error`. Nothing may panic.
 - Write a special version for one ring only when a benchmark shows that it pays.
 
-### A kernel
+### Add a kernel
 
 A kernel is an innermost loop that takes nearly all the time. It is written once, in MLIR, and says what
 one number of the result is:
@@ -174,7 +619,7 @@ Put the new kernel into `kernels/`, run the tool, and commit both files. `./chec
 belong together. An operation that the tool doesn't know is refused by its name, and gets a line in
 its table `OPERATIONS`. A kernel stays only if it is at least as fast as the same loop by hand.
 
-### A Python function
+### Add a Python function
 
 It goes into the class that it belongs to. `each!` picks the Rust function for the ring once per call:
 
@@ -205,7 +650,7 @@ def trace(self) -> Any: ...
 A function that may take long also gets `**limits` and does its work in `run`, as `det` does. Then Python
 can do other things meanwhile, and Ctrl-C stops it. `uv run pytest` builds the package again by itself.
 
-### From a prototype to Rust
+### Turn a prototype into Rust
 
 A new idea may start in Python, in `python/sorrel/prototype/`, with nothing but the standard library and
 Sorrel. Nothing else may import from there, and its tests call the function that users will call. Once
@@ -233,45 +678,6 @@ def test_gcd_like_the_prototype():
         a, b = (ZZ(random.getrandbits(200)) for _ in range(2))
         assert a.gcd(b) == gcd(a, b)
 ```
-
-## Compare it with others
-
-`./compare` asks Sorrel, FLINT 3.6.0 and PARI 2.17.2 the same random questions from every area, and
-prints each difference after making it as small as it can. Half of the questions go to the build for
-this processor, and half to the one for any x86-64 processor.
-
-```sh
-./compare --count 100000
-./compare Integers Matrices --seed monday
-./compare --planted
-```
-
-The last one makes two mistakes on purpose, and fails unless both are found.
-
-Where Sorrel has what [SymPy](https://sympy.org) has, it uses the same names. `./sympy` runs the examples
-from SymPy's documentation with nothing changed but the imports. Each one passes, or fails, or needs
-something that Sorrel refuses by its name.
-
-```sh
-./sympy
-./sympy "Number theory" --only factorint,isprime --long
-```
-
-## Benchmarks
-
-`./bench` asks Sorrel and a judge the same questions, and compares times, memory and answers. The judges
-are FLINT 3.6.0, python-flint for calls from Python, and SymEngine for expressions. They run in a
-[podman](https://podman.io) image, which the first run makes in about half an hour. Every question is
-asked in two settings: `best` uses all that this processor can do, and `small` imitates a cheap machine,
-with code for any x86-64 processor, one thread and 512 MB of memory.
-
-```sh
-./bench --list
-./bench multiply gcd --setting small
-```
-
-The questions are in `benchmarks/questions.py`. They were fixed before any tuning, and none is ever
-changed or removed.
 
 ## Licence
 

@@ -450,6 +450,128 @@ new = "const BETWEEN_LOOKS: Duration = Duration::from_secs(500);"
 test = "pytest tests/test_limits.py"
 
 [[mistake]]
+why = "equal terms of a sum are subtracted"
+file = "crates/sorrel-expr/src/sum.rs"
+old = "*total = &*total + factor;"
+new = "*total = &*total - factor;"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "sqrt(x**2) becomes x for every x"
+file = "crates/sorrel-expr/src/power.rs"
+old = "e.abs() < Fraction::ONE);"
+new = "e.abs() < Fraction::from(3));"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "the root of a product with two negative factors is taken apart without a change of sign"
+file = "crates/sorrel-expr/src/power.rs"
+old = "outside.push(factor.negated()?);"
+new = "outside.push(factor);"
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "repeated squaring multiplies at the wrong places"
+file = "crates/sorrel-expr/src/expand.rs"
+old = "if exponent >> place & 1 == 1 {"
+new = "if exponent >> place & 1 == 0 {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "one term of a derivative is left out"
+file = "crates/sorrel-expr/src/change.rs"
+old = "for (place, factor) in self.factors.iter().enumerate() {"
+new = "for (place, factor) in self.factors.iter().enumerate().skip(1) {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "brackets around a sum in a product are missing"
+file = "crates/sorrel-expr/src/print.rs"
+old = "if strength(e) > outside || is_call {"
+new = "if strength(e) >= outside || is_call || e.is_sum() {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "a part of a product is replaced once too often"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "let used = old.power(&Expr::integer(-&count), limits)?;"
+new = "let used = old.power(&Expr::integer(-Integer::ONE), limits)?;"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "a power with a fraction in the exponent is replaced for every base"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "let is_same = times.to_integer().is_some()"
+new = "let is_same = !times.is_zero()"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "a common denominator doesn't grow with the powers in it"
+file = "crates/sorrel-expr/src/together.rs"
+old = "*most = (*most).clone().max(exponent.clone());"
+new = "*most = (*most).clone().max(Integer::ONE);"
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "the common factor of two terms has the larger power"
+file = "crates/sorrel-expr/src/together.rs"
+old = "own.min(b.get(base)?)"
+new = "own.max(b.get(base)?)"
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "collected terms after the first are lost"
+file = "crates/sorrel-expr/src/collect.rs"
+old = """
+        terms.push(rest);
+"""
+new = """
+        terms.truncate(0);
+        terms.push(rest);
+"""
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "collect takes every power although it was asked for one"
+file = "crates/sorrel-expr/src/collect.rs"
+old = "(!exact || factor.number == one.number)"
+new = "(exact || factor.number == one.number)"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "simultaneous replacements happen one after the other"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "if at_the_same_time { &place(i) } else { new }"
+new = "if at_the_same_time { new } else { new }"
+test = "pytest tests/test_expressions.py"
+
+[[mistake]]
+why = "a base below the fraction line comes back with the wrong sign"
+file = "crates/sorrel-expr/src/power.rs"
+old = "Ok((Expr::integer(x.denominator().clone()), exponent.negated()?))"
+new = "Ok((Expr::integer(x.denominator().clone()), exponent.clone()))"
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "the operands of a difference change places in Python"
+file = "crates/sorrel-py/src/expression.rs"
+old = "self.operate(other, true, |a, b, _| a.minus(b))"
+new = "self.operate(other, false, |a, b, _| a.minus(b))"
+test = "pytest tests/test_expressions.py"
+
+[[mistake]]
+why = "a derivative that is taken several times is taken once"
+file = "crates/sorrel-py/src/expression.rs"
+old = "(0..*times).map(move |_| x)"
+new = "(0..*times.min(&1)).map(move |_| x)"
+test = "pytest tests/test_expressions.py"
+
+[[mistake]]
+why = "a symbol forgets in Python what is known about it"
+file = "crates/sorrel-py/src/expression.rs"
+old = "Expr::symbol_with(name, read_facts(assumptions)?)"
+new = "Expr::symbol_with(name, read_facts(assumptions).map(|_| Facts::default())?)"
+test = "pytest tests/test_expressions.py"
 why = "the bound for the coefficients of a factor forgets the binomial coefficient"
 file = "crates/sorrel-factor/src/integers.rs"
 old = "Ok(binomial(degree, degree / 2) * norm(f, limits)?)"

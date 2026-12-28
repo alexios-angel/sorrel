@@ -17,6 +17,9 @@ sorrel-ring = { path = "crates/sorrel-ring" }
 sorrel-poly = { path = "crates/sorrel-poly" }
 sorrel-finite = { path = "crates/sorrel-finite" }
 sorrel-matrix = { path = "crates/sorrel-matrix" }
+sorrel-expr = { path = "crates/sorrel-expr" }
+chumsky = { version = "0.14.2", default-features = false, features = ["std"] }
+logos = { version = "0.16.2", features = ["forbid_unsafe"] }
 sorrel-mpoly = { path = "crates/sorrel-mpoly" }
 sorrel-lattice = { path = "crates/sorrel-lattice" }
 sorrel-factor = { path = "crates/sorrel-factor" }
@@ -42,3 +45,10 @@ debug = "line-tables-only"
 debug = "line-tables-only"
 lto = "fat"
 codegen-units = 1
+
+# For `./compare --quick`: a release without the steps that take longest to build.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

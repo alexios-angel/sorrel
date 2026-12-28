@@ -7,6 +7,7 @@
 //! | any ring R | R\[x\] | by itself |
 //! | R\[x\] | S\[x\], S\[x, y\] | as R gets to S |
 //! | R\[x, z\] | S\[x, y, z\], if it has the same order of terms | as R gets to S |
+//! | integers, fractions | expressions | by itself |
 //! | fractions | rings in which the denominator has an inverse | on request |
 //! | integers mod n | rings in which n is 0, and the integers | on request |
 //! | R\[x\], if the polynomial is a constant | R | on request |
@@ -21,6 +22,7 @@ use crate::rings::{
     each_several,
 };
 use sorrel_base::{Error, Limits, Result};
+use sorrel_expr::Expr;
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::{Fraction, Integer};
 use sorrel_mpoly::{MPoly, MPolyRing, Multivariate, Order};
@@ -629,6 +631,15 @@ pub fn with_variable(ring: &AnyRing, name: &str) -> Result<AnyRing> {
     let one = Variables::One(name.to_owned());
     let variables = if others == Variables::None { one } else { one.and(&others) };
     each!(AnyRing, &base, base => base.polynomials(&variables))
+}
+
+/// A number as an expression. The elements of other rings are none by themselves.
+pub fn to_expression(value: &Value) -> Option<Expr> {
+    match value {
+        Value::Integers(n) => Some(Expr::integer(n.value.clone())),
+        Value::Rationals(x) => Some(Expr::number(x.value.clone())),
+        _ => None,
+    }
 }
 
 /// A value in another ring, on request.

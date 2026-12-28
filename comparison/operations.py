@@ -474,6 +474,6 @@ AREAS = {
     "GF(p^k)": FIELDS,
     "Polynomials": POLYNOMIALS,
     "Matrices": MATRICES,
-    "Several variables": SEVERAL,
     "Factoring": FACTORING,
+    "Several variables": SEVERAL,
 }
