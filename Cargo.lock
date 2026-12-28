@@ -111,6 +111,7 @@ version = "0.1.0"
 dependencies = [
  "sorrel-base",
  "sorrel-int",
+ "sorrel-ring",
  "sorrel-word",
 ]
 
@@ -128,6 +129,15 @@ version = "0.1.0"
 dependencies = [
  "pyo3",
  "sorrel-base",
+]
+
+[[package]]
+name = "sorrel-ring"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-int",
+ "sorrel-word",
 ]
 
 [[package]]

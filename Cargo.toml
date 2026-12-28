@@ -13,6 +13,7 @@ publish = false
 sorrel-base = { path = "crates/sorrel-base" }
 sorrel-word = { path = "crates/sorrel-word" }
 sorrel-int = { path = "crates/sorrel-int" }
+sorrel-ring = { path = "crates/sorrel-ring" }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 
 [workspace.lints.rust]

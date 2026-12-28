@@ -1,0 +1,111 @@
+//! The laws of every ring in this crate, on numbers that are often done wrong.
+
+use sorrel_base::{Limits, Random};
+use sorrel_int::{Fraction, Integer};
+use sorrel_ring::{
+    EuclideanDomain, LongPrimeField, LongResiduesModN, PrimeField, QQ, ResiduesModN, Ring, ZZ, laws,
+};
+
+/// Numbers of all sizes up to so many digits, and both signs.
+fn integers(seed: u64, count: usize, most: usize) -> Vec<Integer> {
+    let mut random = Random::new(seed);
+    let mut list = [0, 1, -1, i64::MAX, i64::MIN].map(Integer::from).to_vec();
+    while list.len() < count {
+        let size = 1 + random.below(most);
+        let mut digits = random.digits(size, list.len() % 3);
+        digits[size - 1] >>= random.below(64);
+        list.push(Integer::from_digits(random.below(2) == 0, &digits));
+    }
+    list
+}
+
+fn check<R: Ring>(ring: &R, integers: &[Integer]) {
+    let elements: Vec<_> = integers.iter().map(|n| ring.integer(n)).collect();
+    if let Err(error) = laws::check(ring, &elements) {
+        panic!("{ring:?}: {error}");
+    }
+}
+
+#[test]
+fn integers_and_fractions() {
+    check(&ZZ, &integers(1, 12, 3));
+    let below = integers(3, 20, 2).into_iter().filter(|n| !n.is_zero());
+    let pairs = integers(2, 12, 2).into_iter().zip(below);
+    let fractions: Vec<_> = pairs.map(|(a, b)| Fraction::new(a, b).unwrap()).collect();
+    assert_eq!(laws::check(&QQ, &fractions), Ok(()));
+}
+
+#[test]
+fn integers_mod_n() {
+    let numbers = integers(4, 12, 2);
+    for n in [1, 2, 12, (1 << 32) - 1, u64::MAX] {
+        check(&ResiduesModN::new(n).unwrap(), &numbers);
+        check(&LongResiduesModN::new(n.into()).unwrap(), &numbers);
+    }
+    check(&LongResiduesModN::new(Integer::from(10).power(50)).unwrap(), &numbers);
+}
+
+#[test]
+fn prime_fields() {
+    let numbers = integers(5, 12, 2);
+    for p in [2, 3, 1_073_741_789, 18_446_744_073_709_551_557] {
+        let field = PrimeField::new(p).unwrap();
+        check(&field, &numbers);
+        for n in &numbers {
+            let a = field.integer(n);
+            assert_eq!(field.inverse(&a).is_err(), a == 0);
+        }
+    }
+    check(&LongPrimeField::trusting(Integer::from(2).power(127) - 1).unwrap(), &numbers);
+    assert!(PrimeField::new(0).is_err() && PrimeField::new(1).is_err());
+}
+
+/// Products of long lists, compared with sums of single products.
+fn check_long_products<R: Ring>(ring: &R, a: &[R::Element], b: &[R::Element]) {
+    let product = ring.mul_polys(a, b, &Limits::none()).unwrap();
+    let mut slow = vec![ring.zero(); a.len() + b.len() - 1];
+    for (i, a) in a.iter().enumerate() {
+        b.iter().zip(&mut slow[i..]).for_each(|(b, sum)| ring.add_product(sum, a, b));
+    }
+    assert!(product == slow, "{ring:?}: {} and {} coefficients", a.len(), b.len());
+}
+
+#[test]
+fn long_polynomials() {
+    let field = PrimeField::new(1_073_741_789).unwrap();
+    let long = LongPrimeField::trusting(Integer::from(2).power(127) - 1).unwrap();
+    for (count, digits) in [(7, 1), (9, 2), (30, 1), (45, 1), (61, 1), (100, 2), (70, 7), (20, 40)]
+    {
+        let (a, b) = (integers(6, count, digits), integers(7, 2 * count / 3 + 5, digits));
+        check_long_products(&ZZ, &a, &b);
+        check_long_products(&ZZ, &b, &a);
+        let into = |list: &[Integer]| list.iter().map(|n| field.integer(n)).collect::<Vec<_>>();
+        check_long_products(&field, &into(&a), &into(&b));
+        let into = |list: &[Integer]| list.iter().map(|n| long.integer(n)).collect::<Vec<_>>();
+        check_long_products(&long, &into(&a), &into(&b));
+        let into = |list: &[Integer]| {
+            let fraction = |(i, n): (usize, &Integer)| Fraction::new(n.clone(), 1 + i as i64 % 7);
+            list.iter().enumerate().map(|pair| fraction(pair).unwrap()).collect::<Vec<_>>()
+        };
+        check_long_products(&QQ, &into(&a), &into(&b));
+    }
+}
+
+/// Finds a number again by its remainders.
+fn check_remainders(x: &Integer, m: &Integer, n: &Integer) {
+    let [a, b] = [m, n].map(|m| x.div_rem(m).unwrap().1);
+    let y = ZZ.combine([&a, m], [&b, n], &Limits::none()).unwrap();
+    assert!((&y - &a).checked_quotient(m).is_some(), "{y} mod {m}");
+    assert!((&y - &b).checked_quotient(n).is_some(), "{y} mod {n}");
+    assert!(y.abs() <= m.lcm(n) + m.abs());
+}
+
+#[test]
+fn chinese_remainders() {
+    let numbers: Vec<_> = integers(8, 14, 2).into_iter().filter(|m| !m.is_zero()).collect();
+    for m in &numbers {
+        numbers.iter().for_each(|n| check_remainders(&numbers[9], m, n));
+    }
+    let [zero, one, two, four] = [0, 1, 2, 4].map(Integer::from);
+    assert!(ZZ.combine([&zero, &two], [&one, &four], &Limits::none()).is_err());
+}

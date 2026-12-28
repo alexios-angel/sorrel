@@ -16,6 +16,7 @@ USES = {
     "sorrel-base": "",
     "sorrel-word": "base",
     "sorrel-int": "base word",
+    "sorrel-ring": "base word int",
     "sorrel-py": "base",
     "sorrel-bench": "base word int",
 }
