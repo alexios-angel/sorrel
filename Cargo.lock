@@ -303,6 +303,8 @@ dependencies = [
  "logos",
  "sorrel-base",
  "sorrel-int",
+ "sorrel-mpoly",
+ "sorrel-ring",
 ]
 
 [[package]]

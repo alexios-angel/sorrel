@@ -5,6 +5,7 @@
 //! Team, BSD licence).
 
 use crate::node::{Expr, Kind};
+use crate::polynomials::expand_polynomial;
 use crate::power::root_of_product;
 use crate::sum::Terms;
 use sorrel_base::{Limits, Result};
@@ -105,6 +106,12 @@ impl Expr {
             (hints.power_base, split_base),
             (hints.power_exp, split_exponent),
         ];
+        if hints.mul && hints.multinomial && hints.deep {
+            // Polynomials multiply far faster than expressions, and there is only one way to write the answer.
+            if let Some(result) = expand_polynomial(self, limits)? {
+                return Ok(result);
+            }
+        }
         let mut result = self.clone();
         for (_, step) in steps.iter().filter(|(is_wanted, _)| *is_wanted) {
             result = everywhere(&result, *step, hints, limits)?;

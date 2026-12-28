@@ -22,7 +22,7 @@ struct Term {
 }
 
 /// A power as a base and a whole exponent: `x**(-2*y/3)` is `x**(y/3)` to the power of -2.
-fn with_whole_exponent(e: &Expr, limits: &Limits) -> Result<(Expr, Integer)> {
+pub(crate) fn with_whole_exponent(e: &Expr, limits: &Limits) -> Result<(Expr, Integer)> {
     let (base, exponent) = e.base_and_exponent()?;
     let (number, rest) = exponent.number_and_rest()?;
     if number == Fraction::ONE && !rest.is_integer_value(1) {

@@ -12,6 +12,8 @@ chumsky = { workspace = true }
 logos = { workspace = true }
 sorrel-base = { workspace = true }
 sorrel-int = { workspace = true }
+sorrel-mpoly = { workspace = true }
+sorrel-ring = { workspace = true }
 
 [lints]
 workspace = true

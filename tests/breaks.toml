@@ -574,6 +574,34 @@ new = "Expr::symbol_with(name, read_facts(assumptions).map(|_| Facts::default())
 test = "pytest tests/test_expressions.py"
 
 [[mistake]]
+why = "x10 comes before x2 when the generators are sorted"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "(place.unwrap_or(usize::MAX), name.to_owned(), index)"
+new = "(place.unwrap_or(usize::MAX), text.clone(), index)"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
+why = "a root of a generator gets into a coefficient"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "self.given.iter().any(|generator| factor.contains(generator))"
+new = "self.given.iter().any(|generator| factor == generator)"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
+why = "the power of a symbol gets lost when a product is multiplied out"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "exponents[place] = exponent.map_or(1, whole)"
+new = "exponents[place] = exponent.map_or(1, |_| 1)"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
+why = "the last of an odd number of parts gets lost when they are added in pairs"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "parts = parts.chunks(2).map(add).collect();"
+new = "parts = parts.chunks_exact(2).map(add).collect();"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
 why = "the bound for the coefficients of a factor forgets the binomial coefficient"
 file = "crates/sorrel-factor/src/integers.rs"
 old = "Ok(binomial(degree, degree / 2) * norm(f, limits)?)"
