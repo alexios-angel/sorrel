@@ -13,7 +13,9 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod calculus;
 mod divide;
+mod evaluate;
 mod exact;
 mod multiply;
 mod multivariate;
@@ -24,6 +26,8 @@ mod ranges;
 mod rationals;
 mod ring;
 mod sums;
+mod symmetric;
+mod terms;
 
 pub use divide::{Pair, Quotients};
 pub use multivariate::Multivariate;
