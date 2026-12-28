@@ -1,11 +1,14 @@
 #!/usr/bin/env -S uv run
-"""Turns the kernels in kernels/*.mlir into Rust. With --check it only says whether that is needed.
+"""Turns the kernels in kernels/*.mlir into Rust and OpenCL C. With --check it only compares.
 
 A kernel says what one number of the result is, inside one `scf.parallel`. A value that depends on a
 parallel index becomes an array with one place for each lane, and Rust's compiler makes vector
 instructions of such arrays. The others stay single numbers. How many lanes there are is left open:
 whoever calls the function says it, to suit the registers of the processor. The idea is from Pharr
 and Mark, "ispc: A SPMD Compiler for High-Performance CPU Programming", 2012.
+
+A GPU runs OpenCL C. There the lanes of the first index are the places of one vector, and those of
+the second index are work items, which the GPU's compiler puts into registers side by side.
 """
 
 import argparse
@@ -21,7 +24,8 @@ from xdsl.ir import Block, Operation, SSAValue
 from xdsl.parser import Parser
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGET = ROOT / "crates/sorrel-word/src/generated"
+RUST = ROOT / "crates/sorrel-word/src/generated"
+OPENCL = ROOT / "crates/sorrel-opencl/src/generated"
 
 TYPES = {"i32": "u32", "i64": "u64", "index": "usize"}
 
@@ -35,6 +39,23 @@ OPERATIONS = {
     "arith.shrsi": "(({a} as i64) >> {b}) as u64",
     "arith.extui": "{a} as {type}",
     "arith.trunci": "{a} as {type}",
+    "arith.mului_extended": "((u128::from({a}) * u128::from({b})) >> 64) as u64",
+}
+
+
+# The same in OpenCL C, where {n} is the number of places in a vector, or nothing. `mul_hi` is the
+# only one that doesn't take a vector and a number together.
+OPENCL_TYPES = {"i32": "uint", "i64": "ulong", "index": "size_t"}
+OPENCL_OPERATIONS = {
+    "arith.addi": "{a} + {b}",
+    "arith.muli": "{a} * {b}",
+    "arith.subi": "{a} - {b}",
+    "arith.andi": "{a} & {b}",
+    "arith.minui": "min({a}, {b})",
+    "arith.shrsi": "as_ulong{n}(as_long{n}({a}) >> {b})",
+    "arith.extui": "convert_{type}({a})",
+    "arith.trunci": "convert_{type}({a})",
+    "arith.mului_extended": "mul_hi((ulong{n})({a}), (ulong{n})({b}))",
 }
 
 
@@ -81,30 +102,33 @@ class Printer:
             if isinstance(op, scf.ForOp):
                 self.loop(op)
             elif isinstance(op, memref.StoreOp):
-                self.lines.append(f"*{self.names[op.memref]} = {self.names[op.value]};")
+                self.store(op)
             elif not isinstance(op, scf.YieldOp | scf.ReduceOp):
                 self.compute(op)
+
+    def store(self, op: memref.StoreOp) -> None:
+        """Write the result, which is a whole tile."""
+        self.lines.append(f"*{self.names[op.memref]} = {self.names[op.value]};")
 
     def compute(self, op: Operation) -> None:
         """Write one operation for all lanes at once."""
         operands = op.indices if isinstance(op, memref.LoadOp) else op.operands
         depends = frozenset().union(*(self.depends[operand] for operand in operands))
         if isinstance(op, memref.LoadOp):
-            # The last index is a lane, so this is a whole row of the array.
-            rows = "".join(f"[{self.names[index]}]" for index in op.indices[:-1])
-            return self.assign(op.results[0], self.names[op.memref] + rows, depends)
+            return self.assign(op.results[0], self.load(op), depends)
+        if op.name == "arith.mului_extended" and list(op.results[0].uses):
+            sys.exit("kernels: the lower half of arith.mului_extended is not supported")
+        self.assign(op.results[-1], self.calculation(op, depends), depends)
+
+    def load(self, op: memref.LoadOp) -> str:
+        """An entry of an array. The last index is a lane, so this is a whole row of the array."""
+        return self.names[op.memref] + "".join(f"[{self.names[i]}]" for i in op.indices[:-1])
+
+    def calculation(self, op: Operation, depends: frozenset[int]) -> str:
+        """The value of one operation in all lanes."""
         texts = dict(zip("ab", (self.one_lane(operand) for operand in op.operands), strict=False))
-        result = op.results[-1]
-        if op.name == "arith.mului_extended":
-            if list(op.results[0].uses):
-                sys.exit("kernels: the lower half of arith.mului_extended is not supported")
-            form = "((u128::from({a}) * u128::from({b})) >> 64) as u64"
-        elif op.name in OPERATIONS:
-            form = OPERATIONS[op.name]
-        else:
-            sys.exit(f"kernels: {op.name} is not supported")
-        text = form.format(**texts, type=TYPES[str(result.type)])
-        self.assign(result, self.in_lanes(text, depends, "from_fn(|{index}| {text})"), depends)
+        text = form_of(op, OPERATIONS).format(**texts, type=TYPES[str(op.results[-1].type)])
+        return self.in_lanes(text, depends, "from_fn(|{index}| {text})")
 
     def loop(self, op: scf.ForOp) -> None:
         """Write a loop. What it carries depends on every lane."""
@@ -112,8 +136,7 @@ class Printer:
         self.define(counter, str(counter.name_hint), [])
         for value, start in zip(carried, op.iter_args, strict=True):
             self.begin(value, start)
-        ends = f"{self.names[op.lb]}..{self.names[op.ub]}"
-        self.lines.append(f"for {self.names[counter]} in {ends} {{")
+        self.lines.append(self.head(*(self.names[value] for value in (counter, op.lb, op.ub))))
         self.block(op.body.block)
         last = op.body.block.last_op
         assert isinstance(last, scf.YieldOp)
@@ -121,6 +144,10 @@ class Printer:
             self.lines.append(f"{self.names[value]} = {self.names[following]};")
             self.define(result, self.names[value], self.depends[value])
         self.lines.append("}")
+
+    def head(self, counter: str, first: str, end: str) -> str:
+        """The first line of a loop."""
+        return f"for {counter} in {first}..{end} {{"
 
     def begin(self, value: SSAValue, start: SSAValue) -> None:
         """Declare what a loop carries, with its first value in every lane."""
@@ -142,6 +169,13 @@ class Printer:
 
     def text(self) -> str:
         """The whole function."""
+        self.body()
+        lanes = ", ".join(f"const {lanes}: usize" for lanes in self.lanes)
+        head = f"pub(crate) fn {self.function.sym_name.data}<{lanes}>({self.arguments()}) {{"
+        return "\n".join([head, *self.lines, "}"]) + "\n"
+
+    def body(self) -> None:
+        """Write everything inside of the function."""
         for index, value in enumerate(self.parallel.body.block.args):
             self.define(value, "ij"[index], [index])
         for value in self.function.args:
@@ -151,9 +185,91 @@ class Printer:
                 assert isinstance(op.value, builtin.IntegerAttr)
                 self.define(op.result, str(op.value.value.data), [])
         self.block(self.parallel.body.block)
-        lanes = ", ".join(f"const {lanes}: usize" for lanes in self.lanes)
-        head = f"pub(crate) fn {self.function.sym_name.data}<{lanes}>({self.arguments()}) {{"
-        return "\n".join([head, *self.lines, "}"]) + "\n"
+
+
+class OpenclPrinter(Printer):
+    """Writes OpenCL C. Each tile has its own part of the lists, and a work item does one column."""
+
+    ROWS, COLUMNS = 4, 16
+
+    def width(self, depends: Iterable[int]) -> str:
+        """The number at the end of the type of a vector."""
+        return str(self.ROWS) if 0 in depends else ""
+
+    def type_of(self, value: SSAValue, depends: Iterable[int]) -> str:
+        """The type of a value."""
+        return OPENCL_TYPES[str(value.type)] + self.width(depends)
+
+    def one_lane(self, value: SSAValue) -> str:
+        """How a value is written, which is for all lanes at once here."""
+        return self.names[value]
+
+    def assign(self, value: SSAValue, text: str, depends: frozenset[int]) -> None:
+        """Give a value its name."""
+        name = str(value.name_hint)
+        self.define(value, name, depends)
+        self.lines.append(f"{self.type_of(value, depends)} {name} = {text};")
+
+    def load(self, op: memref.LoadOp) -> str:
+        """An entry, or a vector if the last index is the one of the rows."""
+        place, lane = op.indices
+        name, row = self.names[op.memref], self.names[place]
+        if self.depends[lane] == {0}:
+            return f"vload{self.ROWS}({row}, {name})"
+        return f"{name}[{row} * {self.COLUMNS} + {self.names[lane]}]"
+
+    def store(self, op: memref.StoreOp) -> None:
+        """Write the column of this work item."""
+        name, value = self.names[op.memref], self.names[op.value]
+        for row in range(self.ROWS):
+            place = f"{row * self.COLUMNS} + {self.names[op.indices[1]]}"
+            self.lines.append(f"{name}[{place}] = {value}.s{row};")
+
+    def calculation(self, op: Operation, depends: frozenset[int]) -> str:
+        """The value of one operation."""
+        texts = dict(zip("ab", (self.names[operand] for operand in op.operands), strict=False))
+        name = self.type_of(op.results[-1], depends)
+        return form_of(op, OPENCL_OPERATIONS).format(**texts, type=name, n=self.width(depends))
+
+    def head(self, counter: str, first: str, end: str) -> str:
+        """The first line of a loop."""
+        return f"for (size_t {counter} = {first}; {counter} < {end}; {counter}++) {{"
+
+    def begin(self, value: SSAValue, start: SSAValue) -> None:
+        """Declare what a loop carries. A single number fills the whole vector."""
+        self.assign(value, self.names[start], frozenset({0, 1}))
+
+    def text(self) -> str:
+        """The whole function."""
+        left, right, out, _, _, *numbers = (str(x.name_hint) for x in self.function.args)
+        self.lines = [
+            f"const size_t j = get_global_id(0) % {self.COLUMNS};",
+            f"const size_t across = get_global_id(0) / {self.COLUMNS}, down = get_global_id(1);",
+            f"{left} += down * runs * {8 * self.ROWS};",
+            f"{right} += across * runs * {8 * self.COLUMNS};",
+            f"{out} += (down * tiles + across) * {self.ROWS * self.COLUMNS};",
+        ]
+        self.body()
+        lists = [f"global const uint *restrict {left}", f"global const uint *restrict {right}",
+                 f"global uint *restrict {out}",
+                 *(f"ulong {name}" for name in ["tiles", *numbers])]  # fmt: skip
+        space = ",\n" + " " * len(start := f"kernel void {self.function.sym_name.data}(")
+        return indented([f"{start}{space.join(lists)}) {{", *self.lines, "}"])
+
+
+def form_of(op: Operation, known: dict[str, str]) -> str:
+    """How an operation is written."""
+    return known.get(op.name) or sys.exit(f"kernels: {op.name} is not supported")
+
+
+def indented(lines: list[str]) -> str:
+    """The lines with four spaces for each open brace."""
+    depth, out = 0, []
+    for line in lines:
+        depth -= line == "}"
+        out.append("    " * depth + line)
+        depth += line.endswith("{")
+    return "\n".join(out) + "\n"
 
 
 def spell_out(text: str) -> str:
@@ -171,36 +287,50 @@ def spell_out(text: str) -> str:
     return re.sub(r"scf\.reduce\s*\}", lambda _: end, text.replace(head[0], long))
 
 
-def rust(path: Path) -> str:
-    """One kernel as Rust."""
+def read(path: Path) -> func.FuncOp:
+    """The function in a file."""
     context = Context()
     for dialect in (arith.Arith, builtin.Builtin, func.Func, memref.MemRef, scf.Scf):
         context.load_dialect(dialect)
     module = Parser(context, spell_out(path.read_text())).parse_module()
     module.verify()
-    kernel = next(op for op in module.walk() if isinstance(op, func.FuncOp))
+    return next(op for op in module.walk() if isinstance(op, func.FuncOp))
+
+
+def opencl(path: Path) -> str:
+    """One kernel as OpenCL C."""
+    note = f"// Written by tools/kernels.py from kernels/{path.name}. Change that, not this file."
+    return f"{note}\n{OpenclPrinter(read(path)).text()}"
+
+
+def rust(path: Path) -> str:
+    """One kernel as Rust."""
     parts = [
         f"//! Written by tools/kernels.py from kernels/{path.name}. Change that, not this file.\n",
         "use core::array::from_fn;\n",
-        Printer(kernel).text(),
+        Printer(read(path)).text(),
     ]
     command = ["rustfmt", "--edition", "2024", "--config-path", str(ROOT / "rustfmt.toml")]
     done = subprocess.run(command, input="\n".join(parts), text=True, stdout=subprocess.PIPE)
     return done.stdout if done.returncode == 0 else sys.exit("kernels: rustfmt failed")
 
 
+def write(target: Path, text: str, only_check: bool) -> None:
+    """Write a file, or stop if it is not what it should be."""
+    if not only_check:
+        target.write_text(text)
+    elif not target.exists() or target.read_text() != text:
+        sys.exit(f"kernels: {target.relative_to(ROOT)} doesn't match its kernel")
+
+
 def main() -> None:
-    """Write or check one file for each kernel."""
+    """Write or check two files for each kernel."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if a file is out of date")
     options = parser.parse_args()
     for path in sorted((ROOT / "kernels").glob("*.mlir")):
-        target = TARGET / path.with_suffix(".rs").name
-        text = rust(path)
-        if not options.check:
-            target.write_text(text)
-        elif not target.exists() or target.read_text() != text:
-            sys.exit(f"kernels: {target.relative_to(ROOT)} doesn't match {path.name}")
+        write(RUST / f"{path.stem}.rs", rust(path), options.check)
+        write(OPENCL / f"{path.stem}.cl", opencl(path), options.check)
 
 
 if __name__ == "__main__":

@@ -15,10 +15,12 @@ sorrel-word = { path = "crates/sorrel-word" }
 sorrel-int = { path = "crates/sorrel-int" }
 sorrel-ring = { path = "crates/sorrel-ring" }
 sorrel-poly = { path = "crates/sorrel-poly" }
+sorrel-opencl = { path = "crates/sorrel-opencl" }
 sorrel-finite = { path = "crates/sorrel-finite" }
 sorrel-matrix = { path = "crates/sorrel-matrix" }
 sorrel-expr = { path = "crates/sorrel-expr" }
 chumsky = { version = "0.14.2", default-features = false, features = ["std"] }
+libloading = "0.9.1"
 logos = { version = "0.16.2", features = ["forbid_unsafe"] }
 sorrel-mpoly = { path = "crates/sorrel-mpoly" }
 sorrel-lattice = { path = "crates/sorrel-lattice" }

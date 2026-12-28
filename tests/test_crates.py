@@ -22,6 +22,7 @@ USES = {
     "sorrel-matrix": "base int ring poly finite",
     "sorrel-lattice": "base int ring matrix",
     "sorrel-factor": "base int ring poly finite matrix lattice",
+    "sorrel-opencl": "base int ring matrix",
     "sorrel-mpoly": "base word int ring poly finite matrix factor",
     "sorrel-expr": "base int ring mpoly",
     "sorrel-py": "base int ring poly finite matrix expr factor mpoly",
@@ -29,7 +30,9 @@ USES = {
 }
 
 # Files that may contain unsafe code, and why there is no other way.
-UNSAFE: dict[str, str] = {}
+UNSAFE: dict[str, str] = {
+    "crates/sorrel-opencl/src/driver.rs": "it calls the driver of the GPU, which is a C library",
+}
 
 # Crates that run a program while they are built, and what it does. It has to be read before
 # a crate is added here.
@@ -110,6 +113,13 @@ def test_every_crate_forbids_unsafe_code():
         name = f"crates/{manifest.parent.name}/"
         if not any(path.startswith(name) for path in UNSAFE):
             assert "[lints]\nworkspace = true" in manifest.read_text(), name
+
+
+def test_next_to_unsafe_code_every_other_file_forbids_it():
+    for crate in {ROOT / path.split("/src/")[0] for path in UNSAFE}:
+        files = {str(path.relative_to(ROOT)): path.read_text() for path in crate.rglob("*.rs")}
+        without = {name for name, text in files.items() if "\n#![deny(unsafe_code)]\n" not in text}
+        assert without == set(UNSAFE) & set(files)
 
 
 def test_prototypes_stay_among_themselves():
