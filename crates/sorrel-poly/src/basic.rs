@@ -84,6 +84,49 @@ impl<R: Ring> PolyRing<R> {
     }
 }
 
+impl<R: Ring> PolyRing<R> {
+    /// `f(x + a)`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_poly::PolyRing;
+    /// use sorrel_ring::ZZ;
+    /// let ring = PolyRing::new(ZZ, "x");
+    /// let f = ring.from_integers([0, 0, 1]);
+    /// assert_eq!(ring.shift(&f, &3.into(), &Limits::none()), Ok(ring.from_integers([9, 6, 1])));
+    /// ```
+    pub fn shift(&self, f: &[R::Element], a: &R::Element, limits: &Limits) -> Result<Poly<R>> {
+        self.compose(f, &[a.clone(), self.base().one()], limits)
+    }
+
+    /// `q^n * f(p / q)`, where n is the degree of f.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_poly::PolyRing;
+    /// use sorrel_ring::ZZ;
+    /// let ring = PolyRing::new(ZZ, "x");
+    /// // f = x^2 - 2 at (x + 1) / (x - 1): (x + 1)^2 - 2 (x - 1)^2
+    /// let [f, p, q] = [[-2, 0, 1], [1, 1, 0], [-1, 1, 0]].map(|f| ring.from_integers(f));
+    /// let result = ring.transform(&f, &p, &q, &Limits::none());
+    /// assert_eq!(result, Ok(ring.from_integers([-1, 6, -1])));
+    /// ```
+    pub fn transform(
+        &self,
+        f: &[R::Element],
+        p: &[R::Element],
+        q: &[R::Element],
+        limits: &Limits,
+    ) -> Result<Poly<R>> {
+        let (mut sum, mut power) = (self.zero(), self.one());
+        for c in f.iter().rev() {
+            sum = self.add(&self.multiply(&sum, p, limits)?, &self.scaled(&power, c));
+            power = self.multiply(&power, q, limits)?;
+        }
+        Ok(sum)
+    }
+}
+
 impl<F: Field> PolyRing<F> {
     /// The polynomial divided by its highest coefficient.
     ///

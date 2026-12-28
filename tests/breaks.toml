@@ -268,6 +268,41 @@ new = "self.base().divide(value, slope).map_err(twice).or(Ok(self.base().zero())
 test = "-p sorrel-poly --test polynomials"
 
 [[mistake]]
+why = "an inner polynomial comes from the wrong recurrence"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "whole((outer + 1) * j)"
+new = "whole(outer * j)"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a polynomial is taken apart although something is left over"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "if digit.len() > 1 {"
+new = "if digit.len() > 2 {"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a remainder in Sturm's chain keeps its sign"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "chain.push(self.negate(&rest));"
+new = "chain.push(rest);"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "each falling power is shifted by one only"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "let back = -Fraction::from(Integer::from(*count));"
+new = "let back = -Fraction::from(Integer::from((*count).min(1)));"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a fraction is put into a polynomial with the powers of its numerator"
+file = "crates/sorrel-poly/src/basic.rs"
+old = "power = self.multiply(&power, q, limits)?;"
+new = "power = self.multiply(&power, p, limits)?;"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
 why = "a product of two factors of the same degree passes for one without factors"
 file = "crates/sorrel-finite/src/modulus.rs"
 old = "let is_checked = step < degree && degree % step == 0 && is_prime(degree / step);"
