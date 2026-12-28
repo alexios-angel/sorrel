@@ -4,18 +4,19 @@
 //! A `Poly` is a polynomial together with its generators, the expressions that its variables stand for. The
 //! place of a variable tells which one that is. Its name doesn't, because two symbols may have the same name.
 
-use crate::convert::{Plain, convert, place_variables, terms};
-use crate::element::{Answer, read_value, wrap};
+use crate::convert::{Convert, Plain, convert, place_variables, terms};
+use crate::element::{Answer, read_value, whole_argument, wrap};
 use crate::errors::Failure;
 use crate::expression::{expr_argument, wrap_expr, wrap_tuple};
+use crate::operators::ring_of;
 use crate::ring::PyRing;
-use crate::rings::{AnyRing, Element, Listed, Variables, each};
+use crate::rings::{AnyRing, Element, Listed, Value, Variables, each};
 use crate::work::{read_limits, run};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
-use sorrel_base::{Error, Result};
+use sorrel_base::{Error, Limits, Result};
 use sorrel_expr::{Expr, FactorList, Factoring, Polynomials, lowest_terms, variable_names};
-use sorrel_int::Fraction;
+use sorrel_int::{Fraction, Integer};
 use sorrel_mpoly::Order;
 use sorrel_ring::{QQ, ZZ};
 use std::sync::Arc;
@@ -35,13 +36,11 @@ pub fn read_generators(gens: &Bound<'_, PyTuple>) -> PyResult<Vec<Expr>> {
 }
 
 /// The polynomials over a ring in variables that stand for these generators. Without any, it is the ring.
+/// A polynomial is a list of terms, also with a single variable, so that all of them have the same methods.
 fn ring_over(base: &AnyRing, generators: &[Expr]) -> Result<AnyRing> {
-    let mut names = variable_names(generators);
-    let variables = match names.len() {
-        0 => Variables::None,
-        1 => Variables::One(names.swap_remove(0)),
-        _ => Variables::Several(names, Order::Lex),
-    };
+    let names = variable_names(generators);
+    let is_ring = names.is_empty();
+    let variables = if is_ring { Variables::None } else { Variables::Several(names, Order::Lex) };
     each!(AnyRing, base, base => base.polynomials(&variables))
 }
 
@@ -91,6 +90,64 @@ fn nearest(number: Plain) -> Fraction {
         Plain::Residue(a, n) if &a + &a > n => (a - n).into(),
         Plain::Residue(a, _) => a.into(),
     }
+}
+
+/// A polynomial over ZZ with each coefficient replaced by the number nearest to 0 that differs from it by a
+/// multiple of p.
+#[pyfunction]
+pub fn truncated<'py>(f: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>) -> Answer<'py> {
+    let (py, p) = (f.py(), whole_argument(p)?);
+    let Value::IntegerSeveral(f) = read_value(f)? else {
+        return Err(Failure(Error::unsupported("trunc for polynomials that aren't over ZZ")).into());
+    };
+    let modulus = p.abs();
+    let term = |(exponents, c): (Vec<u64>, &Integer)| {
+        let number = nearest(Plain::Residue(c.div_rem(&modulus)?.1, modulus.clone()));
+        Ok((exponents, number.numerator().clone()))
+    };
+    let terms = f.ring.terms(&f.value).map(term).collect::<Result<Vec<_>>>().map_err(Failure)?;
+    wrap(py, f.with(f.ring.from_terms(terms).map_err(Failure)?))
+}
+
+/// The terms of a `Poly`: the exponents of its first `given` generators, and what stands in front of them
+/// as an expression in the other ones.
+#[pyfunction]
+pub fn polynomial_terms<'py>(
+    f: &Bound<'py, PyAny>,
+    gens: &Bound<'py, PyTuple>,
+    given: usize,
+) -> PyResult<Vec<(Bound<'py, PyTuple>, Bound<'py, PyAny>)>> {
+    let (py, gens) = (f.py(), read_generators(gens)?);
+    let others = gens.get(given..).unwrap_or_default();
+    let terms = terms(&read_value(f)?).map_err(Failure)?;
+    let given = gens.len() - others.len();
+    let coefficient = |terms: &[(Vec<u64>, Plain)]| {
+        let numbers = terms.iter().map(|(e, c)| (e[given..].to_vec(), nearest(c.clone())));
+        let polys = Polynomials::from_terms(others, 0, numbers)?;
+        polys.expression(&polys.polys()[0], &Limits::none())
+    };
+    // The terms are sorted, so the ones that belong together are next to each other.
+    let chunks = terms.chunk_by(|(a, _), (b, _)| a[..given] == b[..given]);
+    let pair = |terms: &[(Vec<u64>, Plain)]| {
+        let exponents = PyTuple::new(py, &terms[0].0[..given])?;
+        Ok((exponents, wrap_expr(py, coefficient(terms).map_err(Failure)?)?))
+    };
+    chunks.map(pair).collect()
+}
+
+/// A polynomial in one variable as the list of its coefficients, which has more methods.
+#[pyfunction]
+pub fn as_dense<'py>(f: &Bound<'py, PyAny>) -> Answer<'py> {
+    let value = read_value(f)?;
+    let (base, _, variables) = each!(AnyRing, &ring_of(&value), ring => ring.parts());
+    let Variables::Several(mut names, _) = variables else { return Ok(f.clone()) };
+    if names.len() != 1 {
+        let why = format!("{f} has {} variables, and this needs a single one", names.len());
+        return Err(Failure(Error::invalid(why)).into());
+    }
+    let variable = Variables::One(names.swap_remove(0));
+    let ring = each!(AnyRing, &base, base => base.polynomials(&variable)).map_err(Failure)?;
+    wrap(f.py(), convert(&value, &ring).map_err(Failure)?)
 }
 
 /// The expression that a polynomial stands for, or the number. If only the first `given` generators are

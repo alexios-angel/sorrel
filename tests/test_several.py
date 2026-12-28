@@ -118,6 +118,35 @@ def test_division(base):
 
 
 @over_domains
+def test_division_in_one_variable(base):
+    ring = base["x", "y", "z"]
+    y = ring.gens()[1]
+    for f, g in pairwise(dicts(12, 30, base)):
+        f, g = ring(f), ring(g)
+        if not g:
+            continue
+        quotient, rest = f.div_in(g, y)
+        assert quotient * g + rest == f
+        a, b = f.degree(y), g.degree(y)
+        quotient, rest = f.pdiv(g, y)
+        top = g.coeff_wrt(y, b)
+        assert quotient * g + rest == f * top ** max(a - b + 1, 0)
+        assert not rest or rest.degree(y) < max(b, 1)
+
+
+def test_shifts_with_a_common_factor():
+    x, y = QQ["x", "y"].gens()
+    draw = random.Random(13)
+    for _ in range(20):
+        a, b = ([draw.randint(-6, 6) for _ in range(3)] for _ in range(2))
+        f, g = (prod(x + y / 2 + i for i in numbers) for numbers in (a, b))
+        assert f.dispersionset(g) == {i - j for i in a for j in b if i >= j}
+        assert (f * (y + 1)).dispersionset(g * (y + 1), y) == (
+            {0} | {2 * (i - j) for i in a for j in b if i >= j}
+        )
+
+
+@over_domains
 def test_common_divisors(base):
     ring = base["x", "y", "z"]
     some = map(ring, dicts(4, 21, base, (2, 1, 2)))
