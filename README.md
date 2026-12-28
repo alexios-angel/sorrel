@@ -6,7 +6,7 @@
   <a href="#licence"><img alt="Licence: LGPL-3.0-or-later" src="https://img.shields.io/badge/licence-LGPL--3.0--or--later-7fb548"></a>
   <img alt="Rust 1.91 or later" src="https://img.shields.io/badge/Rust-1.91%2B-f4683f?logo=rust">
   <img alt="Python 3.11 or later" src="https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white">
-  <img alt="No unsafe code" src="https://img.shields.io/badge/unsafe-none-7fb548">
+  <img alt="Unsafe code: one file, which calls the driver of a GPU" src="https://img.shields.io/badge/unsafe-one%20file-7fb548">
   <img alt="No C or C++ in the library" src="https://img.shields.io/badge/C%20and%20C%2B%2B-none-64748b">
 </p>
 
@@ -407,6 +407,7 @@ benchmark is enough, see [How fast?](#how-fast-)
 | The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition, factoring; interpolation only from Rust | real and complex roots | correct |
 | Polynomials in several variables | arithmetic, exact division, division by a list, values, substitution, derivatives, integrals, symmetric reduction; gcd, resultant and discriminant over ZZ, QQ and finite fields; factoring over ZZ, QQ | gcd mod n, factoring over finite fields | correct |
 | Matrices mod p | product, determinant, inverse, solving, rank, echelon form, kernel, characteristic polynomial | eigenvalues | close |
+| Matrices mod p on a GPU | products, each one checked, and with them determinant, inverse, solving and the rest | primes of 2³⁰ and more; p = 2 stays on the processor | not compared |
 | The same over ZZ, QQ | the same; Hermite and Smith forms and lattice reduction only from Rust | eigenvalues | correct |
 | Calls from Python | `int`, `Fraction` and NumPy arrays go in and out; limits on time and memory; Ctrl-C | | correct |
 | Formulas | sums, products, powers and roots of symbols, `exp`; `expand`, `collect`, `together`, derivatives, substitution; reading and writing them as SymPy does | `factor`, matrices of formulas, `sin` and other functions, solving, integrals | level, against SymEngine |
@@ -427,7 +428,8 @@ flowchart TB
     end
     subgraph two [" "]
         direction LR
-        matrix["<b>matrix</b><br>matrices"] --> lattice["<b>lattice</b><br>LLL, Hermite,<br>Smith"]
+        matrix["<b>matrix</b><br>matrices"] --> opencl["<b>opencl</b><br>products<br>on a GPU"]
+        matrix --> lattice["<b>lattice</b><br>LLL, Hermite,<br>Smith"]
         lattice --> factor["<b>factor</b><br>factoring"]
         factor --> mpoly["<b>mpoly</b><br>several<br>variables"]
         mpoly --> expr["<b>expr</b><br>formulas"]
@@ -474,6 +476,7 @@ The size of the input decides between the methods of a row, and measurements say
 | values and interpolation | a tree of products | Fiduccia 1972 |
 | GF(pᵏ) | tables of logarithms while the field is small; Kronecker's substitution above that | Huber 1990; von zur Gathen and Gerhard 2013 |
 | products of matrices | tiles that fit into the caches; modulo 2, the four Russians | Goto and van de Geijn 2008; Arlazarov and others 1970 |
+| products of matrices on a GPU | the same loop as OpenCL C, and a check of each product with random vectors | Freivalds 1977 |
 | elimination mod p | by halves of the columns, so that products do the work | Jeannerod, Pernet and Storjohann 2013 |
 | linear equations over ZZ, QQ | digits in base p, then fractions from them | Dixon 1982; Wang 1981 |
 | lattice reduction | LLL in `f64`, and a proof for each result | Lenstra, Lenstra and Lovász 1982; Nguyen and Stehlé 2009; Villard 2007 |
@@ -487,17 +490,19 @@ The full title is in a comment beside each function.
 
 ## Why believe it? 🔎
 
-A wrong answer is the worst thing that Sorrel could give you. So its answers are checked in four ways:
+A wrong answer is the worst thing that Sorrel could give you. So its answers are checked in five ways:
 
 - **Against others.** Sorrel answered 100,008 random questions, and each answer was compared with FLINT
   3.6.0, PARI 2.17.2 or both. None differed. Formulas are compared with SymPy.
 - **Against itself.** Each ring has to obey its laws on random elements. Quotients are multiplied back,
   and solutions are put into their equations.
-- **Against sloppy tests.** `tests/break.py` makes 100 mistakes in the code on purpose, one after the
+- **Against sloppy tests.** `tests/break.py` makes 118 mistakes in the code on purpose, one after the
   other, and fails unless a test notices each one.
-- **Against surprises.** There is no `unsafe` code. Input that makes no sense is an error and never a
-  crash. Sorrel can't prove yet that a number above 2⁶⁴ is prime, so `GF(p)` refuses such a p until you
-  vouch for it with `check=False`.
+- **On other machines.** `./platforms` runs the tests on other processors and on Windows. One of them stores
+  numbers the other way round.
+- **Against surprises.** There is `unsafe` code in a single file, which calls the driver of a GPU, and nowhere
+  else. Input that makes no sense is an error and never a crash. Sorrel can't prove yet that a number above
+  2⁶⁴ is prime, so `GF(p)` refuses such a p until you vouch for it with `check=False`.
 
 `./compare` asks all three programs the same questions, and prints each difference after making it as
 small as it can. Half of the questions go to the build for this processor, and half to the one for any
@@ -546,7 +551,25 @@ as if on such a machine, with code for any x86-64 processor, one thread and 512 
 | Matrices over ZZ, QQ | 2.3 | 2.0 | 5 of 6 | 5 of 6 |
 | Calls from Python | 2.9 | 2.9 | 10 of 12 | 10 of 12 |
 
-The numbers say how many times as long Sorrel takes. The judges are FLINT 3.6.0, python-flint for calls
+The numbers say how many times as long Sorrel takes. You don't have to choose: the package for x86-64 has a
+build for each kind of processor, and `import sorrel` takes the fastest one that works. `sorrel.build()` says
+which one that is.
+
+A GPU is faster still for large matrices modulo a prime below 2³⁰, if it has a driver for OpenCL:
+
+```python
+from sorrel import GF, Gpu, Matrix
+
+field = GF(1_073_741_789).on(Gpu())
+a = Matrix(field, rows)  # products, determinants, inverses and solutions use the GPU
+```
+
+With the graphics inside of an Intel processor from 2024, a product of two matrices with 4096 rows and columns
+takes 1.0 s. FLINT needs 5.6 s on one core of that processor. A GPU and its driver are a lot of code from
+others, so Sorrel checks each product before you see it. A wrong one would pass with a chance of at most
+2⁻⁵⁷.
+
+The judges are FLINT 3.6.0, python-flint for calls
 from Python, and SymEngine for formulas. They run in a [podman](https://podman.io) image, which the first
 run makes in about half an hour. `./bench` compares times, memory and answers:
 
@@ -569,7 +592,11 @@ pre-commit install
 ./check
 ```
 
-`./check` runs everything that CI runs. The rest of this part shows the usual changes, one by one.
+`./check` runs everything that CI runs. `./platforms` runs the tests on other processors and systems, and needs
+[podman](https://podman.io). `tools/wheels.py` makes the package for users, with both builds in it. With
+`SORREL_BUILD=x86-64` before Python starts, you get the slower one on any processor.
+
+The rest of this part shows the usual changes, one by one.
 
 Every new function gets an example that runs as a test, a test that checks its answers in a second way,
 an operation in `comparison/operations.py`, and a planned mistake in `tests/breaks.toml` that its tests
@@ -695,7 +722,8 @@ one number of the result is:
 %product = arith.muli %x_wide, %y_wide : i64
 ```
 
-`uv run tools/kernels.py` turns it into Rust that computes many of these numbers side by side:
+`uv run tools/kernels.py` turns it into OpenCL C for a GPU, and into Rust that computes many of these numbers
+side by side:
 
 ```rust,ignore
 // crates/sorrel-word/src/generated/matrix.rs
@@ -703,9 +731,10 @@ let product: [[u64; COLUMNS]; ROWS] =
     from_fn(|i| from_fn(|j| x_wide[i].wrapping_mul(y_wide[j])));
 ```
 
-Put the new kernel into `kernels/`, run the tool, and commit both files. `./check` fails when they don't
+Put the new kernel into `kernels/`, run the tool, and commit all three files. `./check` fails when they don't
 belong together. An operation that the tool doesn't know is refused by its name, and gets a line in
-its table `OPERATIONS`. A kernel stays only if it is at least as fast as the same loop by hand.
+its tables `OPERATIONS` and `OPENCL_OPERATIONS`. A planned mistake in a kernel has to be noticed with AVX2,
+without it, and on a GPU. A kernel stays only if it is at least as fast as the same loop by hand.
 
 ### Add a Python function
 
