@@ -109,8 +109,9 @@ def test_finite_fields_have_the_right_size():
     for wrong in [1, 6, 0, -7, 2**64 + 1, 15**3]:
         with pytest.raises((ValueError, Unsupported)):
             GF(wrong)
+    assert GF(LARGE) == GF(LARGE, check=False)
     with pytest.raises(Unsupported, match="check=False"):
-        GF(LARGE)
+        GF(2**521 - 1)
     with pytest.raises(ValueError, match="not a prime"):
         GF(LARGE + 2, check=False)
 
