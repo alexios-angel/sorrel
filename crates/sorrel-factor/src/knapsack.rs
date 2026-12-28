@@ -182,11 +182,19 @@ impl Lattice {
 }
 
 impl Lattice {
+    /// The bits of `size` times the root of the degree, if P is large enough for a column whose sums
+    /// for the irreducible factors are at most `size`. By the test of FLINT, P / 2^(1.5 r), with r at
+    /// least 20, has to be above r + 1 times that.
+    fn fits(&self, size: &Integer, modulus: &Integer, degree: usize) -> Option<usize> {
+        let exp = (size * &Integer::from(degree.isqrt())).bits();
+        let room = modulus.bits().checked_sub(3 * self.count.max(20) / 2)?;
+        (room >= exp + bits(self.count + 1)).then_some(exp)
+    }
+
     /// The column and P divided by 2^k and rounded, and a bound of the entry of each irreducible
-    /// factor in the new column. P / 2^k has 1.5 r bits and the weight, with r at least 20. Nothing
-    /// comes when P is too small, by the tests of FLINT: 2^k times the weight has to be above r + 1
-    /// times `size` times the root of the degree, and the sum of the column for some row has to have
-    /// 0.973 r bits more than `size` times that root.
+    /// factor in the new column. P / 2^k has 1.5 r bits and the weight. Nothing comes when P is too
+    /// small for the column, or when, as FLINT asks too, the sum of the column for no row has 0.973 r
+    /// bits more than `size` times the root of the degree.
     fn scale(
         &self,
         column: &[Integer],
@@ -194,10 +202,9 @@ impl Lattice {
         modulus: &Integer,
         degree: usize,
     ) -> Option<(Vec<Integer>, Integer, Integer)> {
-        let exp = (size * &Integer::from(degree.isqrt())).bits();
-        let room = modulus.bits().checked_sub(3 * self.count.max(20) / 2)?;
-        let k = room.checked_sub(self.weight)?;
-        if room < exp + bits(self.count + 1) || !self.tells(column, modulus, exp) {
+        let exp = self.fits(size, modulus, degree)?;
+        let k = (modulus.bits() - 3 * self.count.max(20) / 2).checked_sub(self.weight)?;
+        if !self.tells(column, modulus, exp) {
             return None;
         }
         let round =
@@ -234,7 +241,8 @@ impl Lattice {
 
 impl Work<'_> {
     /// Adds the columns for the coefficients of the (f / g_i) g_i' from both ends inwards, and gives
-    /// the irreducible factors as soon as the lattice shows them.
+    /// the irreducible factors as soon as the lattice shows them. The bounds grow towards the middle,
+    /// so each end stops at the first column that P is too small for.
     fn add_columns(
         &self,
         lattice: &mut Lattice,
@@ -242,12 +250,18 @@ impl Work<'_> {
         limits: &Limits,
     ) -> Result<Option<Vec<Poly<Integers>>>> {
         let degree = self.f.len() - 1;
-        let _room = limits.room(self.local.len() * degree * (self.modulus.bits() / 8 + 32))?;
-        let derivatives = self.derivatives(limits)?;
-        for n in (0..degree).map(|i| if i % 2 == 0 { i / 2 } else { degree - 1 - i / 2 }) {
+        let (mut columns, mut open) = ([Vec::new(), Vec::new()], [true, true]);
+        for i in 0..degree {
+            // Column i / 2 from the bottom, or from the top.
+            let n = if i % 2 == 0 { i / 2 } else { degree - 1 - i / 2 };
+            let size = bounds.get(n)?;
+            open[i % 2] &= lattice.fits(size, self.modulus, degree).is_some();
+            if !open[i % 2] {
+                continue;
+            }
             limits.check()?;
-            let column: Vec<Integer> = derivatives.iter().map(|d| d[n].clone()).collect();
-            if lattice.add(&column, bounds.get(n)?, self.modulus, degree, limits)?
+            let column = self.column(&mut columns, i, limits)?;
+            if lattice.add(column, size, self.modulus, degree, limits)?
                 && let Some(found) = self.solve(lattice, limits)?
             {
                 return Ok(Some(found));
@@ -256,21 +270,69 @@ impl Work<'_> {
         Ok(None)
     }
 
-    /// The coefficients of (f / g) g' modulo P, from -P/2 to P/2, for each factor g modulo P.
-    fn derivatives(&self, limits: &Limits) -> Result<Vec<Vec<Integer>>> {
-        let ring = PolyRing::new(LongResiduesModN::new(self.modulus.clone())?, "x");
-        let image = ring.trim(self.f.iter().map(|c| ring.base().integer(c)).collect());
-        let each = |g: &Vec<Integer>| -> Result<Vec<Integer>> {
-            let (quotient, rest) = ring.div_rem_by_unit(&image, g, limits)?;
-            if !rest.is_empty() {
-                return Err(Error::unsupported("a factor modulo P that doesn't divide f, a fault"));
-            }
-            let mut d = ring.multiply(&quotient, &ring.derivative(g), limits)?;
-            d.resize(self.f.len() - 1, Integer::ZERO);
-            Ok(d.iter().map(|c| symmetric(c, self.modulus)).collect())
-        };
-        self.local.iter().map(each).collect()
+    /// Column i / 2 from the bottom for even i, else from the top. The columns of each end are worked
+    /// out in batches that grow, since most are never needed.
+    fn column<'c>(
+        &self,
+        columns: &'c mut [Vec<Vec<Integer>>; 2],
+        i: usize,
+        limits: &Limits,
+    ) -> Result<&'c Vec<Integer>> {
+        let (side, index) = (i % 2, i / 2);
+        if index >= columns[side].len() {
+            let mut counts = [0, 0];
+            counts[side] = (2 * index).max(4).min(self.f.len() - 1);
+            let [bottom, top] = self.columns(counts, limits)?;
+            columns[side] = if side == 0 { bottom } else { top };
+        }
+        Ok(&columns[side][index])
     }
+
+    /// The columns of the lowest and the highest coefficients of the (f / g_i) g_i', for each factor
+    /// g_i one entry, from -P/2 to P/2. The highest ones come from the top down.
+    fn columns(&self, counts: [usize; 2], limits: &Limits) -> Result<[Vec<Vec<Integer>>; 2]> {
+        let words = self.modulus.bits() / 64 + 4;
+        let _room = limits.room(self.local.len() * (counts[0] + counts[1]) * words * 8)?;
+        let ends = self.local.iter().map(|g| self.ends(g, counts)).collect::<Result<Vec<_>>>()?;
+        let column = |side: usize, n: usize| ends.iter().map(|end| end[side][n].clone()).collect();
+        Ok([0, 1].map(|side| (0..counts[side]).map(|n| column(side, n)).collect()))
+    }
+
+    /// The lowest and the highest coefficients of (f / g) g' modulo P, for a factor g with 1 as its
+    /// highest coefficient, as products of power series from either end. Since f / g is a polynomial
+    /// modulo P, both series are exact. The lowest coefficient of g is a unit, as p doesn't divide f(0).
+    fn ends(&self, g: &[Integer], [low, high]: [usize; 2]) -> Result<[Vec<Integer>; 2]> {
+        let m = self.modulus;
+        let reversed = |list: &[Integer]| -> Vec<Integer> { list.iter().rev().cloned().collect() };
+        let up: Vec<Integer> = (1..g.len()).map(|b| &g[b] * &Integer::from(b)).collect();
+        let bottom = series(self.f, g, &g[0].inverse_mod(m)?, low, m);
+        let top = series(&reversed(self.f), &reversed(g), &Integer::ONE, high, m);
+        Ok([product(&bottom, &up, low, m), product(&top, &reversed(&up), high, m)])
+    }
+}
+
+/// The first `count` coefficients of the power series a / b modulo m, from -m/2 to m/2, where `unit`
+/// is 1 / b_0 modulo m.
+fn series(a: &[Integer], b: &[Integer], unit: &Integer, count: usize, m: &Integer) -> Vec<Integer> {
+    let mut q: Vec<Integer> = Vec::with_capacity(count);
+    for j in 0..count {
+        let mut sum = a.get(j).cloned().unwrap_or_default();
+        for i in 1..=j.min(b.len() - 1) {
+            sum -= &q[j - i] * &b[i];
+        }
+        q.push(symmetric(&(&sum * unit), m));
+    }
+    q
+}
+
+/// The first `count` coefficients of the product of the power series a and c, modulo m, from -m/2
+/// to m/2.
+fn product(a: &[Integer], c: &[Integer], count: usize, m: &Integer) -> Vec<Integer> {
+    let each = |n: usize| {
+        let terms = (0..c.len().min(n + 1)).filter(|&b| n - b < a.len());
+        symmetric(&terms.fold(Integer::ZERO, |sum, b| sum + &a[n - b] * &c[b]), m)
+    };
+    (0..count).map(each).collect()
 }
 
 impl Work<'_> {
