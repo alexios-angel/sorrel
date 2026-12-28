@@ -1,0 +1,244 @@
+"""Sorrel, python-flint and PARI: how each gets a question and gives an answer as plain data."""
+
+import json
+import subprocess
+from collections.abc import Sequence
+from fractions import Fraction
+from functools import cache
+from typing import Any
+
+import flint
+import sorrel
+from values import Ring, Value
+
+# What an operation takes: a kind such as "poly", and the value.
+Argument = tuple[str, Any]
+
+
+# PARI's errors for a missing inverse and for what isn't defined. Others are faults of the question.
+NO_ANSWER = {"e_INV", "e_DOMAIN", "e_COPRIME"}
+
+
+class CannotAsk(Exception):
+    """The judge has no such objects."""
+
+
+class Sorrel:
+    """Sorrel's objects."""
+
+    @staticmethod
+    @cache
+    def ring(ring: Ring) -> Any:  # noqa: ANN401
+        """The ring itself. The primes are right already."""
+        if ring.is_polynomials:
+            return Sorrel.ring(ring._replace(is_polynomials=False))["x"]
+        if ring.kind in ("ZZ", "QQ"):
+            return getattr(sorrel, ring.kind)
+        if ring.kind == "Zmod":
+            return sorrel.Zmod(ring.modulus)
+        if not ring.polynomial:
+            return sorrel.GF(ring.modulus, check=False)
+        degree = len(ring.polynomial) - 1
+        return sorrel.GF(ring.modulus, degree, modulus=ring.polynomial, check=False)
+
+    def number(self, ring: Ring, value: Any) -> Any:  # noqa: ANN401
+        """One number."""
+        if ring.is_polynomials:
+            return self.make(ring._replace(is_polynomials=False), ("poly", value))
+        return self.ring(ring)(value)
+
+    def make(self, ring: Ring, argument: Argument) -> Any:  # noqa: ANN401
+        """The object for one argument."""
+        kind, value = argument
+        if kind == "int":
+            return value
+        if kind == "element":
+            return self.number(ring, value)
+        if kind == "matrix":
+            rows = [[self.number(ring, x) for x in row] for row in value]
+            return sorrel.Matrix(self.ring(ring), rows)
+        numbers = [self.number(ring, x) for x in value]
+        return numbers if kind == "numbers" else self.ring(ring)["x"](numbers)
+
+    def plain(self, answer: Any) -> Any:  # noqa: ANN401
+        """The answer as plain data."""
+        if isinstance(answer, bool | int | str | float | Fraction):
+            return answer
+        if isinstance(answer, list | tuple):
+            return [self.plain(x) for x in answer]
+        if isinstance(answer, sorrel.Integer):
+            return int(answer)
+        if isinstance(answer, sorrel.Rational):
+            return Fraction(answer.numerator, answer.denominator)
+        if isinstance(answer, sorrel.Polynomial):
+            return [self.plain(x) for x in answer.coefficients()]
+        if isinstance(answer, sorrel.Matrix):
+            return [self.plain(row) for row in answer.tolist()]
+        return self.plain(answer.lift())
+
+
+class Flint:
+    """The objects of python-flint."""
+
+    @staticmethod
+    @cache
+    def context(ring: Ring) -> Any:  # noqa: ANN401
+        """What makes the numbers, for the rings that need it."""
+        if ring.polynomial:
+            p = Flint.context(ring._replace(polynomial=()))
+            modulus = flint.fmpz_mod_poly_ctx(p)(list(ring.polynomial))
+            return flint.fq_default_ctx(modulus=modulus)
+        return flint.fmpz_mod_ctx(ring.modulus)
+
+    def number(self, ring: Ring, value: Any) -> Any:  # noqa: ANN401
+        """One number."""
+        if ring.is_polynomials:
+            return self.make(ring._replace(is_polynomials=False), ("poly", value))
+        if ring.kind == "ZZ":
+            return flint.fmpz(value)
+        if ring.kind == "QQ":
+            fraction = Fraction(value)
+            return flint.fmpq(fraction.numerator, fraction.denominator)
+        if not ring.polynomial and ring.modulus < 2**64:
+            return flint.nmod(value, ring.modulus)
+        return self.context(ring)(list(value) if ring.polynomial else value)
+
+    def make(self, ring: Ring, argument: Argument) -> Any:  # noqa: ANN401
+        """The object for one argument."""
+        kind, value = argument
+        if kind == "int":
+            return value
+        if kind == "matrix":
+            return self.matrix(ring, value)
+        if kind == "element":
+            return self.number(ring, value)
+        entries = [self.number(ring, x) for x in value]
+        if kind == "numbers":
+            return entries
+        if ring.kind == "ZZ":
+            return flint.fmpz_poly(entries)
+        if ring.kind == "QQ":
+            return flint.fmpq_poly(entries)
+        if ring.polynomial:
+            return flint.fq_default_poly_ctx(self.context(ring))(entries)
+        if ring.modulus < 2**64:
+            return flint.nmod_poly(list(value), ring.modulus)
+        return flint.fmpz_mod_poly_ctx(self.context(ring))(entries)
+
+    def matrix(self, ring: Ring, rows: Sequence[Sequence[Value]]) -> Any:  # noqa: ANN401
+        """A matrix, over the rings for which python-flint has them."""
+        if ring.polynomial or ring.is_polynomials:
+            raise CannotAsk
+        shape = len(rows), len(rows[0])
+        entries = [self.number(ring, x) for row in rows for x in row]
+        if ring.kind == "ZZ":
+            return flint.fmpz_mat(*shape, entries)
+        if ring.kind == "QQ":
+            return flint.fmpq_mat(*shape, entries)
+        if ring.modulus < 2**64:
+            return flint.nmod_mat(*shape, entries, ring.modulus)
+        return flint.fmpz_mod_mat(*shape, entries, self.context(ring))
+
+    def plain(self, answer: Any) -> Any:  # noqa: ANN401
+        """The answer as plain data."""
+        if isinstance(answer, bool | int | str | float | Fraction):
+            return answer
+        if isinstance(answer, list | tuple):
+            return [self.plain(x) for x in answer]
+        if isinstance(answer, flint.fmpq):
+            return Fraction(int(answer.p), int(answer.q))
+        if isinstance(answer, flint.fq_default):
+            numbers = [int(x) for x in answer.to_list()]
+            return numbers[: max((i + 1 for i, x in enumerate(numbers) if x), default=0)]
+        if hasattr(answer, "coeffs"):
+            return [self.plain(x) for x in answer.coeffs()]
+        if hasattr(answer, "tolist"):
+            return [self.plain(row) for row in answer.tolist()]
+        return int(answer)
+
+
+# PARI prints its answers as lists of numbers, with fractions as texts, which is JSON.
+PREPARE = r"""
+default(colors, "no"); default(parisizemax, "300M");
+{plain(x) = my(t = type(x));
+  if(t == "t_INT", x, t == "t_FRAC", Str(x), t == "t_INTMOD", lift(x), t == "t_FFELT", plain(x.pol),
+     t == "t_POL", if(x == 0, [], apply(plain, Vecrev(x))),
+     t == "t_MAT", vector(matsize(x)[1], i, vector(matsize(x)[2], j, plain(x[i, j]))),
+     t == "t_VEC" || t == "t_COL", apply(plain, Vec(x)), error("no plain form for ", t))};
+answer(f) = iferr(print([plain(f())]), E, print("\"", errname(E), "\""));
+\\ Python rounds the quotient down, also for a negative divisor.
+divide_down(a, b) = my(r = a % b); if(b < 0 && r, r += b); [(a - r) / b, r];
+\\ For a polynomial over a field, the multiple with leading coefficient 1.
+monic(f) = f = Pol(f); if(f == 0, f, f / pollead(f));
+\\ The echelon form where every pivot is 1 and alone in its column, and the number of pivots.
+{echelon(m) = my([rows, columns] = matsize(m), r = 1);
+  for(j = 1, columns,
+    my(i = r); while(i <= rows && m[i, j] == 0, i++);
+    if(i > rows, next);
+    my(row = m[i, ] / m[i, j]); m[i, ] = m[r, ]; m[r, ] = row;
+    for(k = 1, rows, if(k != r, m[k, ] -= m[k, j] * row));
+    if(r++ > rows, break));
+  [m, r - 1]};
+\\ Over ZZ, the multiple whose leading coefficient is positive.
+positive(f) = f = Pol(f); if(pollead(f) < 0, -f, f);
+"""
+
+
+class Pari:
+    """The program gp. It gets many questions at once, because starting it takes a while."""
+
+    def number(self, ring: Ring, value: Any) -> str:  # noqa: ANN401
+        """One number as PARI writes it."""
+        if ring.is_polynomials:
+            return self.make(ring._replace(is_polynomials=False), ("poly", value))
+        if ring.polynomial:
+            return f"subst(Polrev({list(value)}, 'z) * 'z^0, 'z, t)"
+        return f"Mod({value}, n)" if ring.modulus else f"({value})"
+
+    def make(self, ring: Ring, argument: Argument) -> str:
+        """The text for one argument."""
+        kind, value = argument
+        if kind == "int":
+            return str(value)
+        if kind == "element":
+            return self.number(ring, value)
+        if kind == "numbers":
+            return f"[{', '.join(self.number(ring, x) for x in value)}]"
+        is_plain = not ring.polynomial and not ring.is_polynomials
+        text = str if is_plain else lambda x: self.number(ring, x)
+        if kind == "poly":
+            return f"(Polrev([{', '.join(map(text, value))}]) * unit)"
+        # Without Mat, a single row would be a vector.
+        return f"(Mat([{'; '.join(', '.join(map(text, row)) for row in value)}]) * unit)"
+
+    def question(self, ring: Ring, arguments: list[Argument], expression: str) -> str:
+        """The lines that ask one question."""
+        lines = [f"n = {ring.modulus};"]
+        if ring.polynomial:
+            lines.append(f"t = ffgen(Polrev({list(ring.polynomial)}, 'z) * Mod(1, n), 'z);")
+        unit = "t^0" if ring.polynomial else "Mod(1, n)" if ring.modulus else "1"
+        lines.append(f"unit = {unit};")
+        # Times `one`, a plain number becomes an element of the ring.
+        lines.append("one = unit * x^0;" if ring.is_polynomials else "one = unit;")
+        lines += [f"{name} = {self.make(ring, argument)};"
+                  for name, argument in zip("abcd", arguments, strict=False)]  # fmt: skip
+        return "\n".join([*lines, f"answer(() -> {expression});"])
+
+    def ask(self, questions: list[str]) -> list[Any]:
+        """All the answers, as plain data, or "error" where there is none."""
+        script = "\n".join([PREPARE, *questions])
+        done = subprocess.run(["gp", "-q", "-f"], input=script, capture_output=True, text=True)
+        answers = [json.loads(line) for line in done.stdout.splitlines() if line[:1] in '["']
+        if len(answers) != len(questions):
+            raise RuntimeError(f"PARI stopped early: {done.stdout[-500:]} {done.stderr[-500:]}")
+        for question, answer in zip(questions, answers, strict=True):
+            if isinstance(answer, str) and answer not in NO_ANSWER:
+                raise RuntimeError(f"PARI says {answer} to {question[:500]}")
+        return ["error" if isinstance(x, str) else with_fractions(x[0]) for x in answers]
+
+
+def with_fractions(answer: Any) -> Any:  # noqa: ANN401
+    """Turn the texts into fractions."""
+    if isinstance(answer, list):
+        return [with_fractions(x) for x in answer]
+    return Fraction(answer) if isinstance(answer, str) else answer

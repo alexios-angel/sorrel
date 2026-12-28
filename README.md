@@ -33,6 +33,20 @@ pre-commit install
 ./check
 ```
 
+## Compare it with others
+
+`./compare` asks Sorrel, FLINT 3.6.0 and PARI 2.17.2 the same random questions from every area, and
+prints each difference after making it as small as it can. Half of the questions go to the build for
+this processor, and half to the one for any x86-64 processor.
+
+```sh
+./compare --count 100000
+./compare Integers Matrices --seed monday
+./compare --planted
+```
+
+The last one makes two mistakes on purpose, and fails unless both are found.
+
 ## Benchmarks
 
 `./bench` asks Sorrel and a judge the same questions, and compares times, memory and answers. The judges

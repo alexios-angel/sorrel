@@ -1,0 +1,97 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# ///
+"""Asks Sorrel, FLINT and PARI the same random questions, and reports every difference.
+
+Half of the questions go to the build for this processor, and half to the one for any x86-64
+processor. A difference is made small first, so that it can become a test. The same seed asks the
+same questions again. With --planted, two answers are wrong on purpose, and it fails unless it finds
+both.
+"""
+
+import argparse
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import container  # noqa: E402
+
+AREAS = ["Integers", "Fractions", "Integers mod n", "GF(p^k)", "Polynomials", "Matrices"]
+
+
+def ask(setting: str, areas: list[str], count: int, options: argparse.Namespace) -> Counter[tuple]:
+    """Ask one build so many questions, and print what is wrong. Counts by area and by what."""
+    folders = {
+        ROOT / "comparison": "/comparison",
+        container.folder(setting) / "python": "/sorrel/python",
+    }
+    # A process that is asked in an empty folder writes nothing next to the scripts.
+    command = ["python3", "-B", "/comparison/ask.py", *areas, f"--count={count}",
+               f"--seed={options.seed}-{setting}", f"--jobs={options.jobs}",
+               *(["--planted"] if options.planted else [])]  # fmt: skip
+    counts: Counter[tuple] = Counter()
+    for reply in container.ask("3g", folders, command):
+        area = reply["area"]
+        counts += Counter({(area, name): number for name, number in reply["verdicts"].items()})
+        counts += Counter({(area, name): reply[name] for name in ("flint", "pari")})
+        counts[area, setting] += sum(reply["verdicts"].values())
+        if reply["fault"]:
+            print(f"\n{setting}, seed {reply['seed']!r}: {reply['fault']}", flush=True)
+    return counts
+
+
+def report(areas: list[str], counts: Counter[tuple]) -> list[int]:
+    """Print the table. Returns the number of wrong answers in each area."""
+    print("\n| Area | Best | Small | Asked FLINT | Asked PARI | Refused | Wrong |")
+    print("|---|---|---|---|---|---|---|")
+    total: Counter[str] = Counter()
+    wrong = []
+    for area in areas:
+        row = {name: counts[area, name] for name in ("best", "small", "flint", "pari")}
+        every = row["best"] + row["small"]
+        row["refused"] = sum(
+            number for (where, what), number in counts.items()
+            if where == area and what.startswith("refused")
+        )  # fmt: skip
+        row["wrong"] = every - row["refused"] - counts[area, "right"]
+        wrong.append(row["wrong"])
+        total += Counter(row | {"all": every})
+        print(f"| {area} | {' | '.join(f'{number:,}' for number in row.values())} |")
+    names = ("best", "small", "flint", "pari", "refused", "wrong")
+    print(f"| **All** | {' | '.join(f'{total[name]:,}' for name in names)} |")
+    for _, what in {key for key in counts if key[1].startswith("refused")}:
+        print(what)
+    print(f"\n{total['all']:,} operations, {total['wrong']:,} wrong answers.")
+    return wrong
+
+
+def main() -> None:
+    """Build, ask and report."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("areas", nargs="*", help=f"some of {', '.join(AREAS)}; without, all")
+    parser.add_argument("--count", type=int, default=6000, help="how many questions in all")
+    parser.add_argument("--seed", default="1")
+    parser.add_argument("--jobs", type=int, default=6, help="how many processes")
+    parser.add_argument("--no-build", action="store_true", help="use what is built already")
+    parser.add_argument("--planted", action="store_true", help="see that mistakes are noticed")
+    options = parser.parse_args()
+    areas = ["Integers", "Matrices"] if options.planted else options.areas or AREAS
+    if unknown := set(areas) - set(AREAS):
+        parser.error(f"no such area: {', '.join(unknown)}")
+    each = -(-options.count // (2 * len(areas)))
+    counts: Counter[tuple] = Counter()
+    for setting in container.MARCH:
+        if not options.no_build:
+            container.build_package(setting)
+        counts += ask(setting, areas, each, options)
+    wrong = report(areas, counts)
+    if not all(wrong) if options.planted else any(wrong):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

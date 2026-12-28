@@ -32,7 +32,7 @@ filterwarnings = ["error"]
 [tool.ruff]
 line-length = 100
 # Programs without an ending in their names.
-extend-include = ["bench"]
+extend-include = ["bench", "compare"]
 
 [tool.ruff.lint]
 select = ["ANN", "ARG", "B", "C90", "D1", "E", "F", "I", "PTH", "RUF", "SIM", "UP"]
@@ -65,3 +65,7 @@ cache-keys = [
 # A kernel names every step, because a program writes it. ./check compares it with its source.
 [tool.kernel-style-hooks]
 exempt = { many-locals = ["crates/*/src/generated/*"] }
+
+[tool.ty.analysis]
+# It is only in the container where the comparison runs.
+allowed-unresolved-imports = ["flint"]
