@@ -2,12 +2,14 @@
 //!
 //! The content and the square factors come out first, then the cyclotomic factors. The rest is factored
 //! modulo a small prime, the factors are lifted to a power of the prime that is large enough to show
-//! the coefficients of any factor over the integers, and products of them are tried.
+//! the coefficients of any factor over the integers, and products of them are tried. When there are
+//! many factors modulo the prime, a lattice shows which products to take instead.
 
 use crate::cyclotomic::{cyclotomic, cyclotomic_orders};
 use crate::factorization::Factorization;
 use crate::hensel::lift;
 use crate::images::images;
+use crate::knapsack::knapsack;
 use crate::recombine::{norm, recombine};
 use crate::roots::roots_finite;
 use sorrel_base::{Error, Limits, Result};
@@ -101,6 +103,10 @@ fn factor_square_free(
     Ok(found)
 }
 
+/// With more factors modulo a prime than this, the knapsack method takes the place of trying their
+/// products. FLINT switches at the same number.
+const MOST_TRIED: usize = 8;
+
 /// The factors of a polynomial as above, from its factors modulo a power of a prime.
 fn zassenhaus(f: Poly<Integers>, limits: &Limits) -> Result<Vec<Poly<Integers>>> {
     if f.len() <= 2 {
@@ -112,6 +118,9 @@ fn zassenhaus(f: Poly<Integers>, limits: &Limits) -> Result<Vec<Poly<Integers>>>
     let bound = coefficient_bound(&f, limits)?;
     let p = Integer::from(images.field.modulus().value());
     let (modulus, exponent) = power_above(&p, &(&bound << 1));
+    if images.factors.len() > MOST_TRIED {
+        return knapsack(&f, &images.field, images.factors, exponent, limits);
+    }
     let local = lift(&f, &images.field, images.factors, exponent, limits)?;
     recombine(f, local, &modulus, &images.degrees, limits)
 }

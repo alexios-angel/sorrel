@@ -9,6 +9,10 @@ A file with code from another project keeps that project's copyright lines and s
 These are the files, and where their code comes from:
 
   crates/sorrel-base/src/limits.rs    Zorn, crates/zorn-sat/src/budget.rs
+  crates/sorrel-factor/src/knapsack.rs  FLINT 3.6.0, src/fmpz_poly_factor/factor_van_hoeij.c,
+                                        CLD_mat.c and van_hoeij_check_if_solved.c,
+                                        src/fmpz_mat/next_col_van_hoeij.c and col_partition.c, and
+                                        src/fmpz_poly/CLD_bound.c
   crates/sorrel-lattice/src/doubles.rs  FLINT 3.6.0, src/fmpz_lll/lll_d.c and lll_check_babai.c
   crates/sorrel-lattice/src/hermite.rs  FLINT 3.6.0, src/fmpz_mat/hnf_classical.c, hnf_modular.c and
                                         hnf_pernet_stein.c
