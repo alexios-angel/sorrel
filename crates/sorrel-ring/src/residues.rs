@@ -144,10 +144,21 @@ impl<K: Kind> Ring for Residues<K> {
         self.modulus.scale(row, *factor);
     }
     fn mul_polys(&self, a: &[u64], b: &[u64], limits: &Limits) -> Result<Vec<u64>> {
-        if a.len().min(b.len()) < 40 {
-            return lists::mul_polys_by_columns(self, a, b, limits);
+        // The length of two factors at which the transform becomes the fastest way, as measured. The
+        // sums of products need fewer reductions when the modulus is short.
+        let equal = match self.modulus.bits() {
+            0..=32 => 450,
+            33..=63 => 250,
+            _ => 130,
+        };
+        // Column by column, the time grows with the product of the lengths, and otherwise with their sum.
+        if 2 * a.len() * b.len() >= equal * (a.len() + b.len()) {
+            multiply_mod(a, b, &self.modulus, limits)
+        } else if equal == 130 {
+            lists::mul_polys(self, a, b, limits)
+        } else {
+            lists::mul_polys_by_columns(self, a, b, limits)
         }
-        multiply_mod(a, b, &self.modulus, limits)
     }
     fn mul_matrices(
         &self,

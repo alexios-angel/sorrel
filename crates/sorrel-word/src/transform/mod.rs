@@ -75,12 +75,15 @@ pub(crate) struct Table<A: Arithmetic> {
     roots: Vec<A::Root>,
 }
 
+/// Below this many points, the additional steps for a part of a power of two take longer than the rest of
+/// that power. The smallest part must have 16 points, so this has to be at least 128.
+const SHORT: usize = 4096;
+
 /// How many points a transform needs for this many coefficients: a power of two, or 5, 6 or 7 eighths of
 /// one.
 pub(crate) fn length(coefficients: usize) -> usize {
     let whole = coefficients.max(16).next_power_of_two();
-    // The smallest part has to have 16 points.
-    if whole < 128 { whole } else { coefficients.next_multiple_of(whole / 8) }
+    if whole < SHORT { whole } else { coefficients.next_multiple_of(whole / 8) }
 }
 
 /// Walks through the four quarters of a block at the same time.
@@ -530,8 +533,9 @@ mod tests {
 
     #[test]
     fn lengths() {
-        assert_eq!([1, 16, 17, 33, 64, 65, 80].map(length), [16, 16, 32, 64, 64, 80, 80]);
-        assert_eq!([81, 96, 97, 113, 128, 129].map(length), [96, 96, 112, 128, 128, 160]);
+        assert_eq!([1, 16, 17, 33, 1025, 2048].map(length), [16, 16, 32, 64, 2048, 2048]);
+        assert_eq!([2049, 2560, 2561, 3073].map(length), [2560, 2560, 3072, 3584]);
+        assert_eq!([3585, 4096, 4097, 7169].map(length), [4096, 4096, 5120, 8192]);
     }
 
     #[test]
