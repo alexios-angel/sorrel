@@ -6,6 +6,7 @@ use common::{NONE, ORDERS, Table, check_form, names, random_poly, table};
 use sorrel_base::{Error, Limits, Random, Stop};
 use sorrel_finite::SmallField;
 use sorrel_int::Integer;
+use sorrel_matrix::{Matrices, Matrix};
 use sorrel_mpoly::{MPoly, MPolyRing, Multivariate, Order};
 use sorrel_poly::PolyRing;
 use sorrel_ring::{LongPrimeField, PrimeField, QQ, ResiduesModN, Ring, ZZ, laws};
@@ -127,6 +128,19 @@ fn laws_of_a_ring() {
     check(ResiduesModN::new(1).unwrap());
     check(PolyRing::new(ZZ, "t"));
     check(MPolyRing::new(ZZ, ["t", "u"], Order::Grevlex).unwrap());
+}
+
+/// The determinant for the powers of some variables is the product of all their differences.
+#[test]
+fn entries_of_a_matrix() {
+    let ring = MPolyRing::new(ZZ, names(4), Order::Grlex).unwrap();
+    let x: Vec<_> = (0..4).map(|i| ring.generator(i).unwrap()).collect();
+    let powers = x.iter().flat_map(|x| (0..4).map(|e| ring.power(x, e))).collect();
+    let matrix = Matrix::new(4, 4, powers).unwrap();
+    let determinant = Matrices::new(ring.clone()).determinant(&matrix, &NONE).unwrap();
+    let pairs = (0..4).flat_map(|i| (0..i).map(move |k| (i, k)));
+    let differences = pairs.map(|(i, k)| ring.sub(&x[i], &x[k]));
+    assert!(determinant == differences.fold(ring.one(), |all, f| ring.mul(&all, &f)));
 }
 
 /// Without variables, the polynomials are the elements of the base.

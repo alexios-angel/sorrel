@@ -187,6 +187,7 @@ dependencies = [
  "sorrel-base",
  "sorrel-finite",
  "sorrel-int",
+ "sorrel-matrix",
  "sorrel-poly",
  "sorrel-ring",
  "sorrel-word",

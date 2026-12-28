@@ -5,6 +5,7 @@ use crate::order::{Order, total};
 use crate::packing::{Packed, Packing};
 use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
+use sorrel_matrix::Entries;
 use sorrel_ring::{Domain, Ring, sum_text};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -424,3 +425,4 @@ impl<R: Multivariate> MPolyRing<R> {
 }
 
 impl<R: Domain + Multivariate> Domain for MPolyRing<R> {}
+impl<R: Multivariate> Entries for MPolyRing<R> {}
