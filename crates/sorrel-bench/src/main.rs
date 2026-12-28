@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod expressions;
+mod factors;
 mod fields;
 mod matrices;
 mod numbers;
@@ -49,6 +50,7 @@ fn main() -> ExitCode {
         polynomials::answer,
         matrices::answer,
         expressions::answer,
+        factors::answer,
     ];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {
         eprintln!("not supported yet: {}", question.operation);

@@ -38,6 +38,7 @@ def with_limits():
     singular = square(ZZ, 400)[:, 1:] * square(ZZ, 400)[1:, :]
     c, d = (poly(ZZ, 600, 2000) * common for common in [poly(ZZ, 600, 2000)] * 2)
     power = sum(symbols("x:7")) ** 60
+    product = poly(ZZ, 300, 200) * poly(ZZ, 300, 200)
     return {
         "integer-gcd": lambda **limits: a.gcd(b, **limits),
         "integer-lcm": lambda **limits: a.lcm(b, **limits),
@@ -51,6 +52,10 @@ def with_limits():
         "poly-values": lambda **limits: f.values(range(200_000), **limits),
         "poly-compose": lambda **limits: poly(ZZ, 300)(poly(ZZ, 300), **limits),
         "poly-irreducible": lambda **limits: poly(GF(PRIME), 3000).is_irreducible(**limits),
+        "poly-factor": lambda **limits: poly(GF(PRIME), 3000).factor(**limits),
+        "poly-factor-zz": lambda **limits: product.factor(**limits),
+        "poly-roots": lambda **limits: poly(GF(PRIME), 20_000).roots(**limits),
+        "poly-sqf": lambda **limits: poly(GF(PRIME), 200_000).sqf_list(**limits),
         "poly-gcd-zz": lambda **limits: c.gcd(d, **limits),
         "poly-gcdex-qq": lambda **limits: poly(QQ, 400).gcdex(poly(QQ, 399), **limits),
         "poly-gcd-long": lambda **limits: poly(long, 9000).gcd(poly(long, 8999), **limits),

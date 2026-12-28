@@ -10,6 +10,7 @@ from sorrel._native import (
     E,
     Element,
     Expr,
+    Factorization,
     I,
     Integer,
     LimitReached,
@@ -20,6 +21,7 @@ from sorrel._native import (
     Symbol,
     Unsupported,
     Zmod,
+    cyclotomic_poly,
     pi,
 )
 from sorrel.functions import (
@@ -62,6 +64,7 @@ __all__ = [
     "E",
     "Element",
     "Expr",
+    "Factorization",
     "Function",
     "I",
     "Integer",
@@ -81,6 +84,7 @@ __all__ = [
     "binomial",
     "collect",
     "converter",
+    "cyclotomic_poly",
     "denom",
     "diff",
     "exp",

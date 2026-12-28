@@ -285,6 +285,7 @@ dependencies = [
  "clap",
  "sorrel-base",
  "sorrel-expr",
+ "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
  "sorrel-matrix",
@@ -301,6 +302,17 @@ dependencies = [
  "logos",
  "sorrel-base",
  "sorrel-int",
+]
+
+[[package]]
+name = "sorrel-factor"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-finite",
+ "sorrel-int",
+ "sorrel-poly",
+ "sorrel-ring",
 ]
 
 [[package]]
@@ -348,6 +360,7 @@ dependencies = [
  "pyo3",
  "sorrel-base",
  "sorrel-expr",
+ "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
  "sorrel-matrix",

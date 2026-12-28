@@ -523,3 +523,71 @@ file = "crates/sorrel-py/src/expression.rs"
 old = "Expr::symbol_with(name, read_facts(assumptions)?)"
 new = "Expr::symbol_with(name, read_facts(assumptions).map(|_| Facts::default())?)"
 test = "pytest tests/test_expressions.py"
+why = "the bound for the coefficients of a factor forgets the binomial coefficient"
+file = "crates/sorrel-factor/src/integers.rs"
+old = "Ok(binomial(degree, degree / 2) * norm(f, limits)?)"
+new = "norm(f, limits)"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a power of x loses its exponent"
+file = "crates/sorrel-factor/src/integers.rs"
+old = "factors.push((ring.generator(), zeros));"
+new = "factors.push((ring.generator(), 1));"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the cofactors of a Hensel step are lifted towards 0 in place of 1"
+file = "crates/sorrel-factor/src/hensel.rs"
+old = "let error = excess(&ring, &[Integer::ONE], &sum, m);"
+new = "let error = excess(&ring, &[Integer::ZERO], &sum, m);"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the test of power sums forgets how far the roots can be from 0"
+file = "crates/sorrel-factor/src/recombine.rs"
+old = "let slack = width + chosen.len() as u64;"
+new = "let slack = chosen.len() as u64;"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the degrees that factors modulo a prime allow count each degree only once"
+file = "crates/sorrel-factor/src/images.rs"
+old = "for _ in 0..(product.len() - 1) / d {"
+new = "for _ in 0..1 {"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "every root is counted once"
+file = "crates/sorrel-factor/src/roots.rs"
+old = "(root, 1 + higher)"
+new = "(root, 1)"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the exponents of p-th powers are added in place of multiplied"
+file = "crates/sorrel-factor/src/square_free.rs"
+old = "scale.checked_mul(p)"
+new = "scale.checked_add(p)"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a polynomial counts as cyclotomic by its degree alone"
+file = "crates/sorrel-factor/src/cyclotomic.rs"
+old = "if phi == degree && cyclotomic(n as u64, limits)? == f {"
+new = "if phi == degree {"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the unit of a square-free factorisation over QQ misses the powers"
+file = "crates/sorrel-py/src/factor.rs"
+old = "QQ.power(&top, u64::try_from(exponent).unwrap_or(u64::MAX))"
+new = "top.clone()"
+test = "pytest tests/test_factor.py"
+
+[[mistake]]
+why = "a factorisation is shown without its exponents"
+file = "crates/sorrel-py/src/factor.rs"
+old = "if exponent == 1 { text }"
+new = "if exponent > 0 { text }"
+test = "pytest tests/test_factor.py"
