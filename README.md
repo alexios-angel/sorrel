@@ -22,6 +22,26 @@ TypeError: 0.5 is a rounded number, and Sorrel is exact. Write QQ(1, 2) instead
 
 ```
 
+## What there is
+
+Everything below is written in Rust. The level compares an area with FLINT 3.6.0 on the same machine, and
+calls from Python with python-flint. The slowest benchmark of an area takes at most 1.1 times as long at
+the level *level*, at most twice as long at *close*, and longer at *correct*. The last columns say how many times as long the slowest benchmark takes, and how
+many of them take at most twice as long. The first number is for the setting `best` and the second for
+`small`, see [Benchmarks](#benchmarks).
+
+| Area | What works | What doesn't | Level | Slowest | At most twice |
+|---|---|---|---|---|---|
+| Integers | arithmetic, gcd, roots, powers modulo n, text; primes below 2^64 | factoring, larger primes | correct | 10.7, 5.7 | 17, 15 of 27 |
+| Fractions | arithmetic, rounding, conversion to and from `Fraction` | | correct | 3.2, 2.7 | 2, 2 of 3 |
+| Integers mod n, GF(p) | arithmetic, inverses, powers | square roots, logarithms | correct | 2.1, 1.9 | 4, 5 of 5 |
+| GF(p^k) | arithmetic, standard and own moduli, lifting | maps between two such fields | correct | 1.6, 2.3 | 6, 5 of 6 |
+| Polynomials in one variable mod p | arithmetic, gcd, resultant, values, interpolation, powers modulo f, irreducibility | factoring | correct | 2.9, 2.0 | 6, 11 of 11 |
+| The same over ZZ, QQ | arithmetic, gcd, resultant, values, interpolation, composition | factoring, several variables | correct | 7.3, 2.6 | 2, 4 of 6 |
+| Matrices mod p | product, determinant, inverse, solving, rank, echelon form, kernel, characteristic polynomial | eigenvalues | close | 1.4, 1.8 | 8, 8 of 8 |
+| The same over ZZ, QQ | the same | Hermite and Smith forms, lattice reduction | correct | 2.3, 2.0 | 5, 5 of 6 |
+| Calls from Python | `int`, `Fraction` and NumPy arrays go in and out; limits on time and memory; Ctrl-C | | correct | 2.9, 2.9 | 10, 10 of 12 |
+
 ## Work on it
 
 You need [uv](https://docs.astral.sh/uv/), [Rust](https://rustup.rs),
