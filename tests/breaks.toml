@@ -399,3 +399,59 @@ file = "crates/sorrel-py/src/work.rs"
 old = "const BETWEEN_LOOKS: Duration = Duration::from_millis(50);"
 new = "const BETWEEN_LOOKS: Duration = Duration::from_secs(500);"
 test = "pytest tests/test_limits.py"
+
+[[mistake]]
+why = "equal terms of a sum are subtracted"
+file = "crates/sorrel-expr/src/sum.rs"
+old = "*total = &*total + factor;"
+new = "*total = &*total - factor;"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "sqrt(x**2) becomes x for every x"
+file = "crates/sorrel-expr/src/power.rs"
+old = "e.abs() < Fraction::ONE);"
+new = "e.abs() < Fraction::from(3));"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "the root of a product with two negative factors is taken apart without a change of sign"
+file = "crates/sorrel-expr/src/power.rs"
+old = "outside.push(factor.negated()?);"
+new = "outside.push(factor);"
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "repeated squaring multiplies at the wrong places"
+file = "crates/sorrel-expr/src/expand.rs"
+old = "if exponent >> place & 1 == 1 {"
+new = "if exponent >> place & 1 == 0 {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "one term of a derivative is left out"
+file = "crates/sorrel-expr/src/change.rs"
+old = "for (place, factor) in self.factors.iter().enumerate() {"
+new = "for (place, factor) in self.factors.iter().enumerate().skip(1) {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "brackets around a sum in a product are missing"
+file = "crates/sorrel-expr/src/print.rs"
+old = "if strength(e) > outside || is_call {"
+new = "if strength(e) >= outside || is_call || e.is_sum() {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "a part of a product is replaced once too often"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "let used = old.power(&Expr::integer(-&count), limits)?;"
+new = "let used = old.power(&Expr::integer(-Integer::ONE), limits)?;"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "a power with a fraction in the exponent is replaced for every base"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "let is_same = times.to_integer().is_some()"
+new = "let is_same = !times.is_zero()"
+test = "-p sorrel-expr --test sympy"

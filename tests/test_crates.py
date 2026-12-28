@@ -20,6 +20,7 @@ USES = {
     "sorrel-poly": "base int ring",
     "sorrel-finite": "base int ring poly",
     "sorrel-matrix": "base int ring poly finite",
+    "sorrel-expr": "base int",
     "sorrel-py": "base int ring poly finite matrix",
     "sorrel-bench": "base word int ring poly finite matrix",
 }
@@ -29,7 +30,13 @@ UNSAFE: dict[str, str] = {}
 
 # Crates that run a program while they are built, and what it does. It has to be read before
 # a crate is added here.
-BUILD_SCRIPTS: dict[str, str] = {}
+BUILD_SCRIPTS = {
+    # These come with the macros of logos.
+    "proc-macro2": "tries out whether the compiler takes some lines of Rust",
+    "quote": "asks the compiler for its version",
+    "serde": "writes a module, and asks the compiler for its version",
+    "serde_core": "writes a module, and asks the compiler for its version",
+}
 C_BUILDERS = {"autotools", "bindgen", "cc", "cmake", "cxx-build", "nasm-rs", "pkg-config", "vcpkg"}
 
 

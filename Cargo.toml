@@ -17,6 +17,9 @@ sorrel-ring = { path = "crates/sorrel-ring" }
 sorrel-poly = { path = "crates/sorrel-poly" }
 sorrel-finite = { path = "crates/sorrel-finite" }
 sorrel-matrix = { path = "crates/sorrel-matrix" }
+sorrel-expr = { path = "crates/sorrel-expr" }
+chumsky = { version = "0.14.2", default-features = false, features = ["std"] }
+logos = { version = "0.16.2", features = ["forbid_unsafe"] }
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context"] }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 
