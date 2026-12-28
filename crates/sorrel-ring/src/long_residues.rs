@@ -3,7 +3,7 @@
 use crate::residues::{Any, Kind, Prime};
 use crate::ring::{Domain, Field, Ring};
 use crate::{integer_lists, lists};
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_word::is_prime;
 use std::marker::PhantomData;
@@ -87,7 +87,7 @@ impl<K: Kind> LongResidues<K> {
 
     fn reduce(&self, a: &Integer) -> Integer {
         // The modulus is never zero.
-        a.div_rem(&self.modulus).map_or(Integer::ZERO, |(_, rest)| rest)
+        unlimited(a.div_rem(&self.modulus)).1
     }
 }
 
@@ -122,6 +122,12 @@ impl<K: Kind> Ring for LongResidues<K> {
     }
     fn divide(&self, a: &Integer, b: &Integer) -> Result<Integer> {
         Ok(self.mul(a, &b.inverse_mod(&self.modulus)?))
+    }
+    fn power_within(&self, a: &Integer, exponent: u64, limits: &Limits) -> Result<Integer> {
+        self.power_long(a, &exponent.into(), limits)
+    }
+    fn power_long(&self, a: &Integer, exponent: &Integer, limits: &Limits) -> Result<Integer> {
+        a.power_mod(exponent, &self.modulus, limits)
     }
     fn characteristic(&self) -> Integer {
         (*self.modulus).clone()

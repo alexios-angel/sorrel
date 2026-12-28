@@ -38,7 +38,18 @@ fn check_one<R: Ring>(ring: &R, a: &R::Element) -> Result<(), String> {
     law(ring.power(a, 5) == ring.mul(&ring.power(a, 3), &ring.mul(a, a)), "a^5 = a^3 a^2", &[a])?;
     law(ring.power(a, 0) == one, "a^0 = 1", &[a])?;
     let characteristic = ring.integer(&ring.characteristic());
-    law(ring.is_zero(&characteristic), "the characteristic is zero", &[a])
+    law(ring.is_zero(&characteristic), "the characteristic is zero", &[a])?;
+    // In an infinite ring these numbers would be too long.
+    if ring.size().is_zero() { Ok(()) } else { check_long_powers(ring, a) }
+}
+
+fn check_long_powers<R: Ring>(ring: &R, a: &R::Element) -> Result<(), String> {
+    let exponent = |more: i64| Integer::from(2).power(64) + Integer::from(more);
+    let power = |more: i64| ring.power_long(a, &exponent(more), &Limits::none());
+    let squares = (0..64).fold(a.clone(), |square, _| ring.mul(&square, &square));
+    let product = ring.mul(&squares, &ring.power(a, 5));
+    law(power(0) == Ok(squares), "a^(2^64) is 64 squares", &[a])?;
+    law(power(5) == Ok(product), "a^(2^64 + 5) = a^(2^64) a^5", &[a])
 }
 
 fn check_two<R: Ring>(ring: &R, a: &R::Element, b: &R::Element) -> Result<(), String> {

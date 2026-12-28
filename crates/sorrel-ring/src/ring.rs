@@ -112,6 +112,36 @@ pub trait Ring: Clone + PartialEq + Debug + Send + Sync + 'static {
         Ok(power)
     }
 
+    /// `a` to a power of any size from 0 on.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::Integer;
+    /// use sorrel_ring::{PrimeField, Ring};
+    /// let field = PrimeField::new(7).unwrap();
+    /// let exponent = Integer::from(6).power(100) + Integer::ONE;
+    /// assert_eq!(field.power_long(&3, &exponent, &Limits::none()), Ok(3));
+    /// ```
+    fn power_long(
+        &self,
+        a: &Self::Element,
+        exponent: &Integer,
+        limits: &Limits,
+    ) -> Result<Self::Element> {
+        if exponent.is_negative() {
+            return Err(Error::invalid("this power needs an exponent from 0 on"));
+        }
+        let digits = exponent.with_digits(|_, digits| digits.to_vec());
+        let mut power = self.one();
+        for &digit in digits.iter().rev() {
+            for _ in 0..2 {
+                power = self.power_within(&power, 1 << 32, limits)?;
+            }
+            power = self.mul_within(&power, &self.power_within(a, digit, limits)?, limits)?;
+        }
+        Ok(power)
+    }
+
     /// The sum of all `a[i] * b[i]`.
     fn dot(&self, a: &[Self::Element], b: &[Self::Element]) -> Self::Element {
         let mut sum = self.zero();
