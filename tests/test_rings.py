@@ -166,10 +166,9 @@ def test_what_is_refused():
             wrong()
     with pytest.raises(TypeError, match=r"Write 3 instead"):
         ZZ(6 * half)
-    both: Any = ("x", "y")
-    with pytest.raises(Unsupported, match="several variables"):
-        QQ[both]
-    with pytest.raises(Unsupported, match="both"):
+    with pytest.raises(Unsupported, match=r'Write QQ\["x", "y"\] instead'):
+        QQ["x"]["y"]
+    with pytest.raises(ValueError, match="one that has all variables"):
         x + QQ["y"].gen()
     with pytest.raises(Unsupported, match="root"):
         ZZ(2) ** QQ(1, 2)

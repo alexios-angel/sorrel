@@ -1,16 +1,17 @@
 //! What polynomials can do besides the operators.
 
 use crate::convert::{Convert, Numbers, common, convert, with_quotients};
-use crate::element::{Answer, PyElement, with_value, wrap};
+use crate::element::{Answer, PyElement, read_value, with_value, wrap};
 use crate::errors::Failure;
 use crate::numbers::write_integer;
 use crate::operators::{move_together, ring_of};
 use crate::ring::{element, elements};
-use crate::rings::{Element, Listed, Value, each_poly};
+use crate::rings::{Element, Listed, Value, Variables, each, each_poly};
+use crate::several::{PyMPolynomial, with_terms};
 use crate::work::{read_limits, run};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyIterator, PyList, PyTuple};
+use pyo3::types::{PyDict, PyIterator, PyList, PyString, PyTuple};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{ExtensionField, SmallField, is_irreducible};
 use sorrel_int::{Fraction, Integer};
@@ -176,10 +177,26 @@ macro_rules! with_poly {
     };
 }
 
-/// Both polynomials in one ring.
+/// Both polynomials in one ring, which has only one variable.
 fn both<'py>(own: &Bound<'py, PyPolynomial>, other: &Bound<'py, PyAny>) -> PyResult<[Value; 2]> {
-    let both = with_value(other, |other| move_together(value(own), other))?;
-    both.ok_or_else(|| PyTypeError::new_err(format!("{other} is not a polynomial")))
+    let both = move_together(value(own), &read_value(other)?)?;
+    if each_poly!(Value, &both[0], _f => true, false) {
+        return Ok(both);
+    }
+    let ring = each!(AnyRing, &ring_of(&both[0]), ring => ring.code());
+    Err(Failure(Error::unsupported(format!("this method for polynomials in {ring}"))).into())
+}
+
+/// This polynomial in the ring that it meets the other one in, if the other one has several variables.
+fn in_several<'py>(
+    own: &Bound<'py, PyPolynomial>,
+    other: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyMPolynomial>>> {
+    if !other.is_instance_of::<PyMPolynomial>() {
+        return Ok(None);
+    }
+    let [own, _] = move_together(value(own), &read_value(other)?)?;
+    Ok(Some(wrap(other.py(), own)?.cast_into()?))
 }
 
 /// The coefficients of a polynomial that is known to be from this ring.
@@ -271,6 +288,9 @@ impl PyPolynomial {
         other: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
+        if let Some(own) = in_several(own, other)? {
+            return PyMPolynomial::gcd(&own, other, limits);
+        }
         let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
         wrap(
             py,
@@ -293,6 +313,9 @@ impl PyPolynomial {
         other: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
+        if let Some(own) = in_several(own, other)? {
+            return PyMPolynomial::lcm(&own, other, limits);
+        }
         let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
         wrap(
             py,
@@ -340,6 +363,11 @@ impl PyPolynomial {
         other: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
+        if let Some(among) = in_several(own, other)? {
+            // It is about the variable of this polynomial.
+            let x = with_poly!(value(own), f => PyString::new(own.py(), f.ring.variable()));
+            return PyMPolynomial::resultant(&among, other, Some(&x), limits);
+        }
         let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
         wrap(
             py,
@@ -446,17 +474,25 @@ impl PyPolynomial {
     /// >>> from sorrel import QQ
     /// >>> x = QQ["x"].gen()
     /// >>> f = x**2 + 1
-    /// >>> f(QQ(1, 2)), f(x + 1)
-    /// (QQ(5, 4), x**2 + 2*x + 2)
+    /// >>> y = QQ["y"].gen()
+    /// >>> f(QQ(1, 2)), f(x + 1), f(y)
+    /// (QQ(5, 4), x**2 + 2*x + 2, y**2 + 1)
     #[pyo3(signature = (at, /, **limits))]
     fn __call__<'py>(
         own: &Bound<'py, Self>,
         at: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
-        let (py, limits) = (own.py(), read_limits(limits)?);
-        let is_poly = |at: &Value| Ok(each_poly!(Value, at, _f => true, false));
-        if with_value(at, is_poly)? == Some(true) {
+        let py = own.py();
+        let variables = |value: &Value| each!(AnyRing, &ring_of(value), ring => ring.parts()).2;
+        let others = variables(&read_value(at)?);
+        if others != Variables::None && others != variables(value(own)) {
+            let ring = with_terms(&ring_of(value(own)))?;
+            let own = wrap(py, convert(value(own), &ring).map_err(Failure)?)?;
+            return PyMPolynomial::__call__(own.cast()?, &PyTuple::new(py, [at])?, limits);
+        }
+        let limits = read_limits(limits)?;
+        if others != Variables::None {
             let [f, at] = both(own, at)?;
             return wrap(
                 py,

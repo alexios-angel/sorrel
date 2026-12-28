@@ -8,7 +8,8 @@ use crate::operators::{self, Operation, operate, ring_of};
 use crate::polynomial::PyPolynomial;
 use crate::rational::PyRational;
 use crate::ring::PyRing;
-use crate::rings::{Value, each, each_poly};
+use crate::rings::{Value, each, each_poly, each_several};
+use crate::several::PyMPolynomial;
 use pyo3::basic::CompareOp;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -36,6 +37,7 @@ pub fn wrap(py: Python<'_>, value: Value) -> Answer<'_> {
     let is_integer = matches!(value, Value::Integers(_));
     let is_rational = matches!(value, Value::Rationals(_));
     let is_polynomial = each_poly!(Value, &value, _a => true, false);
+    let has_several_variables = each_several!(Value, &value, _a => true, false);
     let element = PyClassInitializer::from(PyElement(value));
     Ok(if is_integer {
         Bound::new(py, element.add_subclass(PyInteger))?.into_any()
@@ -43,6 +45,8 @@ pub fn wrap(py: Python<'_>, value: Value) -> Answer<'_> {
         Bound::new(py, element.add_subclass(PyRational))?.into_any()
     } else if is_polynomial {
         Bound::new(py, element.add_subclass(PyPolynomial))?.into_any()
+    } else if has_several_variables {
+        Bound::new(py, element.add_subclass(PyMPolynomial))?.into_any()
     } else {
         Bound::new(py, element)?.into_any()
     })
@@ -57,6 +61,12 @@ pub fn with_value<T>(
         return action(&element.get().0).map(Some);
     }
     numbers::read(object)?.as_ref().map(action).transpose()
+}
+
+/// The value of an object that has to be a number or a polynomial.
+pub fn read_value(object: &Bound<'_, PyAny>) -> PyResult<Value> {
+    let value = with_value(object, |value| Ok(value.clone()))?;
+    value.ok_or_else(|| PyTypeError::new_err(format!("{object} is not a number")))
 }
 
 /// An argument that has to be an integer.

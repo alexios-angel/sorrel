@@ -1,12 +1,13 @@
 //! The class for rings, and the functions that make them.
 
-use crate::convert::{Convert, Kind, Numbers, convert, is_same};
+use crate::convert::{Convert, Kind, Numbers, convert, is_same, order_name};
 use crate::element::{Answer, PyElement, whole_argument, with_value, wrap};
 use crate::errors::Failure;
 use crate::integer::read_text;
 use crate::numbers::{read_integer, write_integer};
 use crate::operators::{Operation, operate};
-use crate::rings::{AnyRing, Element, Listed, Value, each, each_poly};
+use crate::rings::{AnyRing, Element, Listed, Value, Variables, each, each_poly, each_several};
+use crate::several::from_terms;
 use crate::work::run;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
@@ -14,19 +15,22 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::Integer;
+use sorrel_mpoly::Order;
 use sorrel_poly::{Coefficients, PolyRing};
 use sorrel_ring::{
     Field, LongPrimeField, LongResiduesModN, PrimeField, QQ, ResiduesModN, Ring, ZZ,
 };
 use std::sync::Arc;
 
-/// A ring, such as ZZ, GF(7) or QQ["x"]. Calling it makes an element.
+/// A ring, such as ZZ, GF(7), QQ["x"] or QQ["x", "y"]. Calling it makes an element.
 ///
 /// >>> from sorrel import GF, QQ, ZZ
 /// >>> QQ(1, 2), GF(7)(QQ(1, 2)), ZZ("123")
 /// (QQ(1, 2), GF(7)(4), 123)
 /// >>> QQ["x"]([1, 2, 3])
 /// 3*x**2 + 2*x + 1
+/// >>> QQ["x", "y"]({(2, 0): 1, (0, 1): 3})
+/// x**2 + 3*y
 #[pyclass(name = "Ring", module = "sorrel", frozen)]
 pub struct PyRing(pub AnyRing);
 
@@ -47,7 +51,7 @@ pub fn elements<R: Convert>(ring: &R, list: &Bound<'_, PyAny>) -> PyResult<Vec<R
     }
 }
 
-/// An element from its coefficients, the lowest first.
+/// An element from its coefficients, the lowest first, or from its terms if there are several variables.
 fn from_list(ring: &AnyRing, list: &Bound<'_, PyAny>) -> PyResult<Value> {
     let extension = match ring {
         AnyRing::SmallField(ring) => {
@@ -65,10 +69,13 @@ fn from_list(ring: &AnyRing, list: &Bound<'_, PyAny>) -> PyResult<Value> {
     each_poly!(AnyRing, ring, ring => {
         let value = ring.trim(elements(ring.base(), list)?);
         Ok(Listed::keep(Element { ring: Arc::clone(ring), value }))
+    }, each_several!(AnyRing, ring, ring => {
+        let value = from_terms(&**ring, list)?;
+        Ok(Listed::keep(Element { ring: Arc::clone(ring), value }))
     }, {
         let name = each!(AnyRing, ring, ring => ring.code());
         Err(PyTypeError::new_err(format!("an element of {name} is one number, not a list")))
-    })
+    }))
 }
 
 fn from_coefficients<F>(ring: &Arc<ExtensionField<F>>, list: &Bound<'_, PyAny>) -> PyResult<Value>
@@ -122,22 +129,44 @@ impl PyRing {
         wrap(py, convert(&quotient, &self.0).map_err(Failure)?)
     }
 
-    /// The polynomials over this ring in a variable with this name.
+    /// The polynomials over this ring in a variable with this name, or in several ones.
     ///
     /// >>> from sorrel import ZZ
     /// >>> x = ZZ["x"].gen()
     /// >>> (x + 1) ** 3
     /// x**3 + 3*x**2 + 3*x + 1
-    fn __getitem__(&self, variable: &Bound<'_, PyAny>) -> PyResult<PyRing> {
-        if variable.is_instance_of::<PyTuple>() {
-            let what = "polynomials in several variables";
-            return Err(Failure(Error::unsupported(what)).into());
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (x + y) ** 2
+    /// x**2 + 2*x*y + y**2
+    fn __getitem__(&self, variables: &Bound<'_, PyAny>) -> PyResult<PyRing> {
+        if let Ok(names) = variables.cast::<PyTuple>() {
+            return self.poly_ring(names, "lex");
         }
-        let name = variable.cast::<PyString>().map_err(|_| {
-            PyTypeError::new_err("a variable is given by its name, as in QQ[\"x\"]")
-        })?;
-        check_name(name.to_str()?)?;
-        Ok(PyRing(each!(AnyRing, &self.0, r => r.polynomials(name.to_str()?)).map_err(Failure)?))
+        self.over(&Variables::One(read_name(variables)?))
+    }
+
+    /// The polynomials over this ring in several variables, with another order of the terms than "lex".
+    ///
+    /// The order "lex" compares the exponents of the first variable, then those of the second one, and so
+    /// on. "grlex" compares the total degrees before that. "grevlex" compares the total degrees, and then
+    /// the exponents from the last variable on, where the lower one wins.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> x, y, z = QQ.poly_ring("x", "y", "z", order="grevlex").gens()
+    /// >>> x + y**2 + x * z
+    /// y**2 + x*z + x
+    #[pyo3(signature = (*names, order="lex"))]
+    fn poly_ring(&self, names: &Bound<'_, PyTuple>, order: &str) -> PyResult<PyRing> {
+        let known = [Order::Lex, Order::Grlex, Order::Grevlex];
+        let Some(order) = known.into_iter().find(|known| order_name(*known) == order) else {
+            let why = format!("the order {order:?} is none of lex, grlex and grevlex");
+            return Err(Failure(Error::invalid(why)).into());
+        };
+        let names = names.iter().map(|name| read_name(&name)).collect::<PyResult<Vec<_>>>()?;
+        if names.is_empty() {
+            return Err(Failure(Error::invalid("a ring of polynomials needs a variable")).into());
+        }
+        self.over(&Variables::Several(names, order))
     }
 
     /// The variable of a ring of polynomials, or of a field with p**k elements.
@@ -147,13 +176,26 @@ impl PyRing {
     /// (x, GF(3, 2)([0, 1]))
     #[pyo3(name = "gen")]
     fn generator<'py>(&self, py: Python<'py>) -> Answer<'py> {
-        let value = each!(AnyRing, &self.0, ring => ring.variable_element().map(|value| {
-            Listed::keep(Element { ring: Arc::clone(ring), value })
-        }));
-        match value {
-            Some(value) => wrap(py, value),
-            None => Err(PyTypeError::new_err(format!("{} has no variable", self.__repr__()))),
+        let mut values = self.values();
+        match values.len() {
+            1 => wrap(py, values.swap_remove(0)),
+            0 => Err(PyTypeError::new_err(format!("{} has no variable", self.__repr__()))),
+            _ => {
+                let why =
+                    format!("{} has several variables. Write gens() for all", self.__repr__());
+                Err(PyTypeError::new_err(why))
+            }
         }
+    }
+
+    /// All variables.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> QQ["x", "y"].gens()
+    /// (x, y)
+    fn gens<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        let values = self.values().into_iter().map(|value| wrap(py, value));
+        PyTuple::new(py, values.collect::<PyResult<Vec<_>>>()?)
     }
 
     /// The smallest n above 0 for which n * 1 is 0, or 0 if there is none.
@@ -182,9 +224,9 @@ impl PyRing {
     /// (True, False)
     #[getter]
     fn is_field(&self) -> bool {
-        let (_, kind, variable) = each!(AnyRing, &self.0, ring => ring.parts());
+        let (_, kind, variables) = each!(AnyRing, &self.0, ring => ring.parts());
         let is_field = matches!(kind, Kind::Rationals | Kind::Prime(_) | Kind::Extension(_));
-        is_field && variable.is_none()
+        is_field && variables == Variables::None
     }
 
     /// The ring of the coefficients, for polynomials.
@@ -194,20 +236,55 @@ impl PyRing {
     /// QQ
     #[getter]
     fn base(&self) -> PyResult<PyRing> {
-        self.variable()?;
-        Ok(PyRing(each!(AnyRing, &self.0, ring => ring.parts()).0))
+        let (base, _, variables) = each!(AnyRing, &self.0, ring => ring.parts());
+        if variables == Variables::None { Err(self.no_polynomials()) } else { Ok(PyRing(base)) }
     }
 
-    /// The name of the variable, for polynomials.
+    /// The name of the variable, for polynomials in one variable.
     ///
     /// >>> from sorrel import QQ
     /// >>> QQ["x"].variable
     /// 'x'
     #[getter]
     fn variable(&self) -> PyResult<String> {
-        let name = each!(AnyRing, &self.0, ring => ring.parts().2.map(str::to_owned));
-        let no_variable = || format!("{} is not a ring of polynomials", self.__repr__());
-        name.ok_or_else(|| PyAttributeError::new_err(no_variable()))
+        match each!(AnyRing, &self.0, ring => ring.parts()).2 {
+            Variables::One(name) => Ok(name),
+            Variables::None => Err(self.no_polynomials()),
+            Variables::Several(..) => {
+                let why = format!("{} may have several variables", self.__repr__());
+                Err(PyAttributeError::new_err(why))
+            }
+        }
+    }
+
+    /// The names of all variables, for polynomials.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> QQ["x", "y"].variables
+    /// ('x', 'y')
+    #[getter]
+    fn variables<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        match each!(AnyRing, &self.0, ring => ring.parts()).2 {
+            Variables::None => Err(self.no_polynomials()),
+            Variables::One(name) => PyTuple::new(py, [name]),
+            Variables::Several(names, _) => PyTuple::new(py, names),
+        }
+    }
+
+    /// The name of the order that the terms have, for polynomials in several variables.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> QQ["x", "y"].monomial_order
+    /// 'lex'
+    #[getter]
+    fn monomial_order(&self) -> PyResult<&'static str> {
+        match each!(AnyRing, &self.0, ring => ring.parts()).2 {
+            Variables::Several(_, order) => Ok(order_name(order)),
+            _ => {
+                let why = format!("{} has no several variables", self.__repr__());
+                Err(PyAttributeError::new_err(why))
+            }
+        }
     }
 
     /// The polynomial that is 0 in a field with p**k elements.
@@ -244,6 +321,42 @@ impl PyRing {
     fn __repr__(&self) -> String {
         each!(AnyRing, &self.0, ring => ring.code())
     }
+}
+
+impl PyRing {
+    /// The polynomials in these variables over this ring.
+    fn over(&self, variables: &Variables) -> PyResult<PyRing> {
+        let (base, _, own) = each!(AnyRing, &self.0, ring => ring.parts());
+        if own != Variables::None {
+            let name = each!(AnyRing, &base, base => base.code());
+            let way = own.and(variables).code(&name);
+            let what = format!("polynomials over {}. Write {way} instead", self.__repr__());
+            return Err(Failure(Error::unsupported(what)).into());
+        }
+        let ring = each!(AnyRing, &self.0, ring => ring.polynomials(variables));
+        Ok(PyRing(ring.map_err(Failure)?))
+    }
+
+    /// All variables as elements.
+    fn values(&self) -> Vec<Value> {
+        each!(AnyRing, &self.0, ring => {
+            let keep = |value| Listed::keep(Element { ring: Arc::clone(ring), value });
+            ring.generators().into_iter().map(keep).collect()
+        })
+    }
+
+    fn no_polynomials(&self) -> PyErr {
+        PyAttributeError::new_err(format!("{} is not a ring of polynomials", self.__repr__()))
+    }
+}
+
+/// The name of a variable.
+fn read_name(name: &Bound<'_, PyAny>) -> PyResult<String> {
+    let name = name
+        .cast::<PyString>()
+        .map_err(|_| PyTypeError::new_err("a variable is given by its name, as in QQ[\"x\"]"))?;
+    check_name(name.to_str()?)?;
+    Ok(name.to_str()?.to_owned())
 }
 
 /// A variable has to be a name that Python can read, or what gets printed could not be pasted back.

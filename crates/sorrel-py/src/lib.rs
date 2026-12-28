@@ -19,6 +19,7 @@ mod polynomial;
 mod rational;
 mod ring;
 mod rings;
+mod several;
 mod work;
 
 use pyo3::prelude::*;
@@ -42,6 +43,8 @@ mod _native {
     use crate::rational::PyRational;
     #[pymodule_export]
     use crate::ring::{PyRing, finite_field, integers_modulo};
+    #[pymodule_export]
+    use crate::several::PyMPolynomial;
 
     #[pymodule_init]
     fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {

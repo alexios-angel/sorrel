@@ -106,7 +106,7 @@ def test_the_script_for_sympys_examples_sorts_them_well():
     ZeroDivisionError: division by zero
     >>> unknown
     1
-    >>> y = QQ["x", "y"].gen()
+    >>> y = QQ["x"]["y"].gen()
     >>> y
     y
     """
