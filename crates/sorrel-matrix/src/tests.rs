@@ -330,7 +330,8 @@ fn wrong_shapes_and_missing_features_are_refused() {
     assert!(matches!(ring.echelon(&a, &none), Err(Error::Unsupported(_))));
     assert!(matches!(ring.solve(&a, &a, &none), Err(Error::Unsupported(_))));
     assert!(ring.zero(usize::MAX, 3).is_err());
-    assert!(ring.zero(1 << 40, 1 << 10).is_err());
+    // An index can count these entries, with 64 bits and with 32, but no memory holds them.
+    assert!(ring.zero(1 << (usize::BITS / 8 * 5), 1 << 10).is_err());
 }
 
 #[test]
