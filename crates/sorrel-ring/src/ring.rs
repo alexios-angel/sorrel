@@ -133,6 +133,11 @@ pub trait Ring: Clone + PartialEq + Debug + Send + Sync + 'static {
         }
         let digits = exponent.with_digits(|_, digits| digits.to_vec());
         let Some((&top, others)) = digits.split_last() else { return Ok(self.one()) };
+        if !others.is_empty() && self.size().is_zero() {
+            // Where elements get longer and longer, this refuses at once what no memory could hold at the
+            // end. The power for the first digit alone could take minutes and all of the memory.
+            self.power_within(a, u64::MAX, limits)?;
+        }
         let mut power = self.power_within(a, top, limits)?;
         for &digit in others.iter().rev() {
             for _ in 0..2 {

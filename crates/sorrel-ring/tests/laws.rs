@@ -1,6 +1,6 @@
 //! The laws of every ring in this crate, on numbers that are often done wrong.
 
-use sorrel_base::{Limits, Random};
+use sorrel_base::{Error, Limits, Random, Stop};
 use sorrel_int::{Fraction, Integer};
 use sorrel_ring::{
     EuclideanDomain, LongPrimeField, LongResiduesModN, PrimeField, QQ, ResiduesModN, Ring, ZZ,
@@ -34,6 +34,22 @@ fn integers_and_fractions() {
     let pairs = integers(2, 12, 2).into_iter().zip(below);
     let fractions: Vec<_> = pairs.map(|(a, b)| Fraction::new(a, b).unwrap()).collect();
     assert_eq!(laws::check(&QQ, &fractions), Ok(()));
+}
+
+#[test]
+fn powers_that_no_memory_can_hold() {
+    let exponent = Integer::from(2).power(92);
+    // The time is over from the start, so the answer has to come before anything is computed. The first
+    // digit of the exponent alone stands for a number of 50 MB.
+    let limits = Limits::none().with_seconds(0.0).unwrap();
+    let refused = Error::Stopped(Stop::Memory);
+    let third = Fraction::new(Integer::ONE, Integer::from(3)).unwrap();
+    assert_eq!(ZZ.power_long(&Integer::from(3), &exponent, &limits), Err(refused.clone()));
+    assert_eq!(QQ.power_long(&third, &exponent, &limits), Err(refused));
+    let odd = exponent + Integer::ONE;
+    for short in [0, 1, -1].map(Integer::from) {
+        assert_eq!(ZZ.power_long(&short, &odd, &Limits::none()), Ok(short));
+    }
 }
 
 #[test]

@@ -207,6 +207,13 @@ new = "for part in [&lowest] {"
 test = "-p sorrel-ring --test laws"
 
 [[mistake]]
+why = "a power that no memory can hold is refused after a long time only"
+file = "crates/sorrel-ring/src/ring.rs"
+old = "if !others.is_empty() && self.size().is_zero() {"
+new = "if !others.is_empty() && self.size().is_one() {"
+test = "-p sorrel-ring --test laws"
+
+[[mistake]]
 why = "the sign of a determinant of steps is ignored"
 file = "crates/sorrel-poly/src/gcd.rs"
 old = "Ok(if self.is_odd { ring.sub(&minus, &plus) } else { ring.sub(&plus, &minus) })"
