@@ -70,7 +70,7 @@ impl Integer {
             return self.inverse_mod(n)?.power_mod(&exponent.abs(), n, limits);
         }
         let n = &n.abs();
-        let base = self.div_rem(n)?.1;
+        let base = self.div_rem_within(n, limits)?.1;
         if let (Some(word), Some(base)) = (n.to_u64(), base.to_u64()) {
             let n = Modulus::new(word)?;
             return Ok(Integer::from(power_mod_word(&n, base, exponent)));
@@ -93,22 +93,33 @@ fn power_mod_word(n: &Modulus, base: u64, exponent: &Integer) -> u64 {
     })
 }
 
-/// With a division after each product.
+/// For n = m * 2^k with an odd m. The powers modulo m and modulo 2^k give the one modulo n.
 fn power_mod_even(
     base: &Integer,
     exponent: &Integer,
     n: &Integer,
     limits: &Limits,
 ) -> Result<Integer> {
-    let mut power = Integer::ONE;
+    let k = n.trailing_zeros();
+    let (odd, two) = (n >> k, Integer::ONE.shift_left(k, limits)?);
+    // Shifting down rounds down, so this is never negative.
+    let below = |x: &Integer| x - &(&(x >> k) << k);
+    let mut low = Integer::ONE;
     for place in (0..exponent.bits()).rev() {
         limits.check()?;
-        power = (&power * &power).div_rem(n)?.1;
+        low = below(&low.multiply(&low, limits)?);
         if exponent.bit(place) {
-            power = (power * base).div_rem(n)?.1;
+            low = below(&low.multiply(base, limits)?);
         }
     }
-    Ok(power)
+    if odd.is_one() {
+        return Ok(low);
+    }
+    let base = base.div_rem_within(&odd, limits)?.1;
+    let high = power_mod_odd(&base, exponent, &odd, limits)?;
+    // high + m * t is the same as low modulo 2^k for t = (low - high) / m.
+    let steps = (low - &high).multiply(&odd.inverse_mod(&two)?, limits)?;
+    Ok(high + odd.multiply(&below(&steps), limits)?)
 }
 
 /// With a window that slides over the exponent, so that only odd powers of the base are needed.
@@ -125,7 +136,7 @@ fn power_mod_odd(
         241..=670 => 5,
         _ => 6,
     };
-    let field = Montgomery::new(n)?;
+    let field = Montgomery::new(n, limits)?;
     let odd_powers = odd_powers(&field, base, 1 << (window - 1))?;
     let mut scratch = field.scratch();
     let mut power = field.enter(&Integer::ONE)?;
@@ -142,7 +153,7 @@ fn power_mod_odd(
         }
         left -= bits;
     }
-    Ok(field.leave(&power))
+    field.leave(&power)
 }
 
 /// The powers with the exponents 1, 3, 5 and so on.

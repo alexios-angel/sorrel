@@ -71,7 +71,7 @@ impl Integer {
                 Ok((Integer::from_digits(false, &g), s))
             })
         })?;
-        let t = (&g - &s * self).exact_quotient(other);
+        let t = (&g - s.multiply(self, limits)?).truncated(other, limits)?.0;
         Ok((g, s, t))
     }
 
