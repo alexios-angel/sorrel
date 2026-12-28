@@ -22,7 +22,7 @@ USES = {
     "sorrel-matrix": "base int ring poly finite",
     "sorrel-lattice": "base int ring matrix",
     "sorrel-py": "base int ring poly finite matrix",
-    "sorrel-bench": "base word int ring poly finite matrix",
+    "sorrel-bench": "base word int ring poly finite matrix lattice",
 }
 
 # Files that may contain unsafe code, and why there is no other way.

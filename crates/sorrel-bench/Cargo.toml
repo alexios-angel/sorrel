@@ -12,6 +12,7 @@ clap.workspace = true
 sorrel-base.workspace = true
 sorrel-finite.workspace = true
 sorrel-int.workspace = true
+sorrel-lattice.workspace = true
 sorrel-matrix.workspace = true
 sorrel-poly.workspace = true
 sorrel-ring.workspace = true
