@@ -17,13 +17,20 @@
 #![forbid(unsafe_code)]
 
 mod compose;
+mod cyclotomic;
 mod distinct;
 mod equal;
 mod factorization;
 mod finite;
+mod hensel;
+mod images;
+mod integers;
+mod rationals;
+mod recombine;
 mod roots;
 mod square_free;
 
+pub use cyclotomic::{cyclotomic, is_cyclotomic};
 pub use factorization::Factorization;
 pub use finite::FiniteField;
 
@@ -93,11 +100,15 @@ impl<F: FiniteField> Factor for F {
 /// use sorrel_base::Limits;
 /// use sorrel_factor::factor;
 /// use sorrel_poly::PolyRing;
-/// use sorrel_ring::{PrimeField, Ring};
+/// use sorrel_ring::{PrimeField, Ring, ZZ};
 /// let ring = PolyRing::new(PrimeField::new(5).unwrap(), "x");
 /// let factors = factor(&ring, &ring.from_integers([2, 0, 2]), &Limits::none()).unwrap();
 /// assert_eq!(factors.unit, 2);
 /// assert_eq!(factors.factors, [(vec![2, 1], 1), (vec![3, 1], 1)]);
+/// let ring = PolyRing::new(ZZ, "x");
+/// let factors = factor(&ring, &ring.from_integers([4, 0, 0, 0, 1]), &Limits::none()).unwrap();
+/// let texts: Vec<_> = factors.factors.iter().map(|(g, _)| ring.text(g)).collect();
+/// assert_eq!(texts, ["x**2 - 2*x + 2", "x**2 + 2*x + 2"]);
 /// ```
 pub fn factor<R: Factor>(
     ring: &PolyRing<R>,
@@ -150,7 +161,8 @@ pub fn roots<R: Factor>(
 }
 
 /// Whether a polynomial has no factors but units and itself times units. Constants have none, and
-/// are not counted as such polynomials either.
+/// are not counted as such polynomials either. Over the integers, a common factor of the coefficients
+/// doesn't count, as in SymPy: 2 x + 2 counts as such a polynomial.
 ///
 /// ```
 /// use sorrel_base::Limits;

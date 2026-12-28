@@ -6,7 +6,7 @@ use sorrel_ring::Ring;
 
 /// A polynomial as a unit times powers of polynomials that have no factors of their own.
 ///
-/// Over a field each factor has 1 as its highest coefficient. Over the integers and the fractions each
+/// Over a finite field each factor has 1 as its highest coefficient. Over the integers and the fractions each
 /// factor has integer coefficients without a common divisor and a highest coefficient above zero, and
 /// the unit takes the rest. The factors come in a fixed order, the one of SymPy: by degree, then by
 /// exponent, then by their coefficients from the highest one down.

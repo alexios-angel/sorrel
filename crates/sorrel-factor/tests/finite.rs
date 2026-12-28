@@ -81,7 +81,9 @@ fn check_all_of_degree<F: FiniteField>(field: F, k: u64, count: usize) {
     let f = ring.sub(&ring.moved_up(&ring.one(), size), &ring.generator());
     let factors = check(&ring, &f);
     assert_eq!(factors.factors.len(), count, "{:?}", ring.base());
-    assert!(factors.factors.iter().all(|(g, e)| *e == 1 && (k as usize).is_multiple_of(g.len() - 1)));
+    assert!(
+        factors.factors.iter().all(|(g, e)| *e == 1 && (k as usize).is_multiple_of(g.len() - 1))
+    );
 }
 
 #[test]
