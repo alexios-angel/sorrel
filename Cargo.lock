@@ -145,6 +145,7 @@ dependencies = [
  "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
+ "sorrel-lattice",
  "sorrel-matrix",
  "sorrel-poly",
  "sorrel-ring",
@@ -178,6 +179,16 @@ version = "0.1.0"
 dependencies = [
  "sorrel-base",
  "sorrel-word",
+]
+
+[[package]]
+name = "sorrel-lattice"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-int",
+ "sorrel-matrix",
+ "sorrel-ring",
 ]
 
 [[package]]
