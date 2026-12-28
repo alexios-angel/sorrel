@@ -510,14 +510,14 @@ why = "a common denominator doesn't grow with the powers in it"
 file = "crates/sorrel-expr/src/together.rs"
 old = "*most = (*most).clone().max(exponent.clone());"
 new = "*most = (*most).clone().max(Integer::ONE);"
-test = "-p sorrel-expr --test values"
+test = "-p sorrel-expr --test sympy"
 
 [[mistake]]
 why = "the common factor of two terms has the larger power"
 file = "crates/sorrel-expr/src/together.rs"
 old = "own.min(b.get(base)?)"
 new = "own.max(b.get(base)?)"
-test = "-p sorrel-expr --test values"
+test = "-p sorrel-expr --test sympy"
 
 [[mistake]]
 why = "collected terms after the first are lost"
@@ -572,6 +572,8 @@ file = "crates/sorrel-py/src/expression.rs"
 old = "Expr::symbol_with(name, read_facts(assumptions)?)"
 new = "Expr::symbol_with(name, read_facts(assumptions).map(|_| Facts::default())?)"
 test = "pytest tests/test_expressions.py"
+
+[[mistake]]
 why = "the bound for the coefficients of a factor forgets the binomial coefficient"
 file = "crates/sorrel-factor/src/integers.rs"
 old = "Ok(binomial(degree, degree / 2) * norm(f, limits)?)"

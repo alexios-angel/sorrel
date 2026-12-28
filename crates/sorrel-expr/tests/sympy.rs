@@ -174,32 +174,61 @@ const REPLACED: &[(&str, &str, &str, &str)] = &[
     ("x**2*y", "x", "1/y", "1/y"),
 ];
 
-/// Each with the answer as it is, and with `deep`.
-const TOGETHER: &[(&str, &str, &str)] = &[
-    ("1/x + 1/y", "(x + y)/(x*y)", "(x + y)/(x*y)"),
-    ("1/(x*y) + 1/y**2", "(x + y)/(x*y**2)", "(x + y)/(x*y**2)"),
+/// Each with the answer as it is, with `deep`, and without a fraction.
+const TOGETHER: &[(&str, &str, &str, &str)] = &[
+    ("1/x + 1/y", "(x + y)/(x*y)", "(x + y)/(x*y)", "1/y + 1/x"),
+    ("1/(x*y) + 1/y**2", "(x + y)/(x*y**2)", "(x + y)/(x*y**2)", "(1/y + 1/x)/y"),
     (
         "1/(1 + 1/x) + 1/(1 + 1/y)",
         "(x*(y + 1) + y*(x + 1))/((x + 1)*(y + 1))",
         "(x*(y + 1) + y*(x + 1))/((x + 1)*(y + 1))",
+        "1/(1 + 1/y) + 1/(1 + 1/x)",
     ),
-    ("x/2 + 1", "(x + 2)/2", "(x + 2)/2"),
-    ("x/2 + y/3", "(3*x + 2*y)/6", "(3*x + 2*y)/6"),
-    ("2*x**2 + 4*x*y", "2*x*(x + 2*y)", "2*x*(x + 2*y)"),
-    ("exp(-x) + exp(-x)/x", "(x + 1)*exp(-x)/x", "(x + 1)*exp(-x)/x"),
-    ("exp(-2*x) + exp(-3*x)/x", "(x*exp(x) + 1)*exp(-3*x)/x", "(x*exp(x) + 1)*exp(-3*x)/x"),
-    ("sqrt(x) + 1/sqrt(x)", "(x + 1)/sqrt(x)", "(x + 1)/sqrt(x)"),
-    ("x**(3*a)/y + x**(2*a)", "x**(2*a)*(x**a + y)/y", "x**(2*a)*(x**a + y)/y"),
-    ("(1/x + 1)**2*z", "z*(x + 1)**2/x**2", "z*(x + 1)**2/x**2"),
-    ("-x - y", "-x - y", "-x - y"),
-    ("-x/2 - 1/y", "(-x*y - 2)/(2*y)", "(-x*y - 2)/(2*y)"),
-    ("f(1/x + 1/y)", "f(1/y + 1/x)", "f((x + y)/(x*y))"),
-    ("(6*x + 4)/(x + 1) + 2", "2*(4*x + 3)/(x + 1)", "2*(4*x + 3)/(x + 1)"),
-    ("1/(2*x + 2) + 1/(3*x + 3)", "5/(6*(x + 1))", "5/(6*(x + 1))"),
-    ("(x + 1)**2/y + (x + 1)/z", "(x + 1)*(y + z*(x + 1))/(y*z)", "(x + 1)*(y + z*(x + 1))/(y*z)"),
-    ("sqrt(2)*x + 1/sqrt(2)", "sqrt(2)*(2*x + 1)/2", "sqrt(2)*(2*x + 1)/2"),
-    ("2**x + 2**(x + 1)*y", "2**x + 2**(x + 1)*y", "2**x + 2**(x + 1)*y"),
-    ("7", "7", "7"),
+    ("x/2 + 1", "(x + 2)/2", "(x + 2)/2", "(x + 2)/2"),
+    ("x/2 + y/3", "(3*x + 2*y)/6", "(3*x + 2*y)/6", "(3*x + 2*y)/6"),
+    ("2*x**2 + 4*x*y", "2*x*(x + 2*y)", "2*x*(x + 2*y)", "2*x*(x + 2*y)"),
+    ("exp(-x) + exp(-x)/x", "(x + 1)*exp(-x)/x", "(x + 1)*exp(-x)/x", "(1 + 1/x)*exp(-x)"),
+    (
+        "exp(-2*x) + exp(-3*x)/x",
+        "(x*exp(x) + 1)*exp(-3*x)/x",
+        "(x*exp(x) + 1)*exp(-3*x)/x",
+        "(1 + exp(-x)/x)*exp(-2*x)",
+    ),
+    ("sqrt(x) + 1/sqrt(x)", "(x + 1)/sqrt(x)", "(x + 1)/sqrt(x)", "sqrt(x) + 1/sqrt(x)"),
+    (
+        "x**(3*a)/y + x**(2*a)",
+        "x**(2*a)*(x**a + y)/y",
+        "x**(2*a)*(x**a + y)/y",
+        "x**(2*a)*(x**a/y + 1)",
+    ),
+    ("(1/x + 1)**2*z", "z*(x + 1)**2/x**2", "z*(x + 1)**2/x**2", "z*(1 + 1/x)**2"),
+    ("-x - y", "-x - y", "-x - y", "-x - y"),
+    ("-x/2 - 1/y", "(-x*y - 2)/(2*y)", "(-x*y - 2)/(2*y)", "(-x - 2/y)/2"),
+    ("f(1/x + 1/y)", "f(1/y + 1/x)", "f((x + y)/(x*y))", "f(1/y + 1/x)"),
+    (
+        "(6*x + 4)/(x + 1) + 2",
+        "2*(4*x + 3)/(x + 1)",
+        "2*(4*x + 3)/(x + 1)",
+        "2*(1 + (3*x + 2)/(x + 1))",
+    ),
+    ("1/(2*x + 2) + 1/(3*x + 3)", "5/(6*(x + 1))", "5/(6*(x + 1))", "5/(6*(x + 1))"),
+    (
+        "(x + 1)**2/y + (x + 1)/z",
+        "(x + 1)*(y + z*(x + 1))/(y*z)",
+        "(x + 1)*(y + z*(x + 1))/(y*z)",
+        "(x + 1)*(1/z + (x + 1)/y)",
+    ),
+    ("sqrt(2)*x + 1/sqrt(2)", "sqrt(2)*(2*x + 1)/2", "sqrt(2)*(2*x + 1)/2", "sqrt(2)*(2*x + 1)/2"),
+    ("2**x + 2**(x + 1)*y", "2**x + 2**(x + 1)*y", "2**x + 2**(x + 1)*y", "2**x + 2**(x + 1)*y"),
+    ("1/x**2 + 1/y", "(x**2 + y)/(x**2*y)", "(x**2 + y)/(x**2*y)", "1/y + x**(-2)"),
+    ("x**3*y + x*y**2", "x*y*(x**2 + y)", "x*y*(x**2 + y)", "x*y*(x**2 + y)"),
+    (
+        "x**2/y**3 + x**3/y",
+        "x**2*(x*y**2 + 1)/y**3",
+        "x**2*(x*y**2 + 1)/y**3",
+        "x**2*(x + y**(-2))/y",
+    ),
+    ("7", "7", "7", "7"),
 ];
 
 /// What to collect, and whether only the same power counts. `None` leaves that open.
@@ -273,11 +302,13 @@ fn replaced() -> Result<()> {
 
 #[test]
 fn with_a_common_denominator() -> Result<()> {
-    for (text, wanted, wanted_deep) in TOGETHER {
-        let found = read(text).together(false, true, &Limits::none())?;
-        assert_eq!(found.to_string(), *wanted, "for {text}");
-        let found = read(text).together(true, true, &Limits::none())?;
+    let limits = Limits::none();
+    for (text, wanted, wanted_deep, wanted_factors) in TOGETHER {
+        assert_eq!(read(text).together(false, true, &limits)?.to_string(), *wanted, "for {text}");
+        let found = read(text).together(true, true, &limits)?;
         assert_eq!(found.to_string(), *wanted_deep, "for {text}, also inside");
+        let found = read(text).together(false, false, &limits)?;
+        assert_eq!(found.to_string(), *wanted_factors, "for {text}, without a fraction");
     }
     Ok(())
 }
