@@ -4,7 +4,7 @@ use crate::lists;
 use crate::ring::{Domain, Field, Ring};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_int::Integer;
-use sorrel_word::{Modulus, is_prime, multiply_mod};
+use sorrel_word::{Modulus, is_prime, multiply_matrices, multiply_mod};
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
@@ -145,6 +145,15 @@ impl<K: Kind> Ring for Residues<K> {
             return lists::mul_polys_by_columns(self, a, b, limits);
         }
         multiply_mod(a, b, &self.modulus, limits)
+    }
+    fn mul_matrices(
+        &self,
+        shape: [usize; 3],
+        a: &[u64],
+        b: &[u64],
+        limits: &Limits,
+    ) -> Result<Vec<u64>> {
+        multiply_matrices(shape, a, b, &self.modulus, limits)
     }
 }
 
