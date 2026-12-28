@@ -1,9 +1,8 @@
-//! Roots, logarithms and remainders modulo a number, and continued fractions.
+//! Roots, logarithms and remainders modulo a number.
 
 use crate::element::{Answer, whole_argument, wrap};
 use crate::errors::Failure;
 use crate::numbers::write_integer;
-use crate::primes::fraction_parts;
 use crate::rings::{Element, Listed};
 use crate::work::{read_limits, run};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -20,7 +19,7 @@ pub(crate) fn write_rational<'py>(py: Python<'py>, x: Fraction) -> Answer<'py> {
 }
 
 /// The numbers of a list, which may be Python's or Sorrel's own.
-fn whole_arguments(objects: &Bound<'_, PyAny>) -> PyResult<Vec<Integer>> {
+pub(crate) fn whole_arguments(objects: &Bound<'_, PyAny>) -> PyResult<Vec<Integer>> {
     let mut found = Vec::new();
     for object in objects.try_iter()? {
         found.push(whole_argument(&object?)?);
@@ -29,7 +28,10 @@ fn whole_arguments(objects: &Bound<'_, PyAny>) -> PyResult<Vec<Integer>> {
 }
 
 /// A list of numbers for Python.
-fn write_integers<'py>(py: Python<'py>, numbers: &[Integer]) -> PyResult<Bound<'py, PyList>> {
+pub(crate) fn write_integers<'py>(
+    py: Python<'py>,
+    numbers: &[Integer],
+) -> PyResult<Bound<'py, PyList>> {
     let written: PyResult<Vec<_>> = numbers.iter().map(|n| write_integer(py, n)).collect();
     PyList::new(py, written?)
 }
@@ -362,125 +364,4 @@ pub fn solve_congruence<'py>(
 /// The error for an argument that should be a pair of numbers.
 fn wrong_pair() -> PyErr {
     PyTypeError::new_err("every congruence is a pair of a remainder and a modulus")
-}
-
-/// The terms of the continued fraction of a rational number.
-///
-/// >>> from fractions import Fraction
-/// >>> from sorrel import continued_fraction
-/// >>> continued_fraction(Fraction(3, 8))
-/// [0, 2, 1, 2]
-#[pyfunction]
-#[pyo3(signature = (x, **limits))]
-pub fn continued_fraction<'py>(
-    x: &Bound<'py, PyAny>,
-    limits: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let py = x.py();
-    let (above, below) = fraction_parts(x)?;
-    let work =
-        |limits: &Limits| sorrel_prime::continued_fraction(&above, &below, &Integer::ZERO, limits);
-    let (terms, _) = run(py, read_limits(limits)?, work)?;
-    write_integers(py, &terms)
-}
-
-/// The terms of the continued fraction of (p + s times the square root of d) / q.
-///
-/// The part that repeats for ever, if there is one, comes last as a list of its own.
-///
-/// >>> from sorrel import continued_fraction_periodic
-/// >>> continued_fraction_periodic(3, 2, 7)
-/// [2, [1, 4, 1, 1]]
-/// >>> continued_fraction_periodic(4, 3, 0)
-/// [1, 3]
-#[pyfunction]
-#[pyo3(signature = (p, q, d=None, s=None, **limits))]
-pub fn continued_fraction_periodic<'py>(
-    p: &Bound<'py, PyAny>,
-    q: &Bound<'py, PyAny>,
-    d: Option<&Bound<'py, PyAny>>,
-    s: Option<&Bound<'py, PyAny>>,
-    limits: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let (py, p, q) = (p.py(), whole_argument(p)?, whole_argument(q)?);
-    let d = d.map(whole_argument).transpose()?.unwrap_or(Integer::ZERO);
-    let s = s.map(whole_argument).transpose()?.unwrap_or(Integer::ONE);
-    // A root that is taken s times is the root of s squared times d, and a negative s turns the
-    // fraction around instead.
-    let (p, q) = if s.is_negative() { (-p, -q) } else { (p, q) };
-    let d = d * (&s * &s);
-    let work = |limits: &Limits| sorrel_prime::continued_fraction(&p, &q, &d, limits);
-    let (terms, period) = run(py, read_limits(limits)?, work)?;
-    let mut written: Vec<Bound<'py, PyAny>> = Vec::new();
-    for term in &terms {
-        written.push(write_integer(py, term)?);
-    }
-    if !period.is_empty() {
-        written.push(write_integers(py, &period)?.into_any());
-    }
-    PyList::new(py, written)
-}
-
-/// The fractions that the terms of a continued fraction come to, one term after another.
-///
-/// >>> from sorrel import continued_fraction_convergents
-/// >>> list(continued_fraction_convergents([0, 2, 1, 2]))
-/// [0, QQ(1, 2), QQ(1, 3), QQ(3, 8)]
-#[pyfunction]
-#[pyo3(signature = (terms, **limits))]
-pub fn continued_fraction_convergents<'py>(
-    terms: &Bound<'py, PyAny>,
-    limits: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let py = terms.py();
-    let limits = read_limits(limits)?;
-    let mut whole = Vec::new();
-    for term in terms.try_iter()? {
-        let term = term?;
-        if term.cast::<PyList>().is_ok() {
-            let what = "the convergents of a continued fraction that repeats for ever";
-            return Err(Failure(Error::unsupported(what)).into());
-        }
-        whole.push(whole_argument(&term)?);
-    }
-    let found = run(py, limits, |limits| sorrel_prime::convergents(&whole, limits))?;
-    let written: PyResult<Vec<_>> = found.into_iter().map(|x| write_rational(py, x)).collect();
-    PyList::new(py, written?)
-}
-
-/// The numbers below the line of unit fractions that add up to a positive rational number.
-///
-/// >>> from fractions import Fraction
-/// >>> from sorrel import egyptian_fraction
-/// >>> egyptian_fraction(Fraction(3, 7))
-/// [3, 11, 231]
-/// >>> egyptian_fraction((3, 7))
-/// [3, 11, 231]
-#[pyfunction]
-#[pyo3(signature = (r, algorithm="Greedy", **limits))]
-pub fn egyptian_fraction<'py>(
-    r: &Bound<'py, PyAny>,
-    algorithm: &str,
-    limits: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let py = r.py();
-    if algorithm != "Greedy" {
-        let what = format!("the {algorithm} method for Egyptian fractions");
-        return Err(Failure(Error::unsupported(what)).into());
-    }
-    let (above, below) = match r.cast::<PyTuple>() {
-        Ok(pair) => two_numbers(pair)?,
-        Err(_) => fraction_parts(r)?,
-    };
-    let x = Fraction::new(above, below).map_err(Failure)?;
-    let work = |limits: &Limits| sorrel_prime::egyptian_fraction(&x, limits);
-    let found = run(py, read_limits(limits)?, work)?;
-    write_integers(py, &found)
-}
-
-/// The two numbers of a pair, above and below the line.
-fn two_numbers(pair: &Bound<'_, PyTuple>) -> PyResult<(Integer, Integer)> {
-    let numbers = whole_arguments(pair.as_any())?;
-    let [above, below] = numbers.try_into().map_err(|_| wrong_pair())?;
-    Ok((above, below))
 }

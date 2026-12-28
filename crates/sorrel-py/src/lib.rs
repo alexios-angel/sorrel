@@ -14,6 +14,7 @@ mod entries;
 mod errors;
 mod expression;
 mod factor;
+mod fractions;
 mod integer;
 mod matrix;
 mod numbers;
@@ -35,10 +36,9 @@ mod _native {
 
     #[pymodule_export]
     use crate::congruences::{
-        continued_fraction, continued_fraction_convergents, continued_fraction_periodic, crt,
-        discrete_log, egyptian_fraction, is_primitive_root, is_quad_residue, jacobi_symbol,
-        legendre_symbol, mod_inverse, n_order, nthroot_mod, primitive_root, quadratic_residues,
-        solve_congruence, sqrt_mod,
+        crt, discrete_log, is_primitive_root, is_quad_residue, jacobi_symbol, legendre_symbol,
+        mod_inverse, n_order, nthroot_mod, primitive_root, quadratic_residues, solve_congruence,
+        sqrt_mod,
     };
     #[pymodule_export]
     use crate::element::PyElement;
@@ -48,6 +48,11 @@ mod _native {
     use crate::expression::{PyExpr, PySymbol, call_function, in_order, read_expression};
     #[pymodule_export]
     use crate::factor::{PyFactorization, cyclotomic_poly};
+    #[pymodule_export]
+    use crate::fractions::{
+        continued_fraction, continued_fraction_convergents, continued_fraction_iterator,
+        continued_fraction_periodic, egyptian_fraction,
+    };
     #[pymodule_export]
     use crate::integer::PyInteger;
     #[pymodule_export]

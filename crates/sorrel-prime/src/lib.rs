@@ -31,7 +31,9 @@ pub use arithmetic::{
 pub use congruence::solve_congruences;
 pub use count::{nth_prime, prime_count};
 pub use factor::{factor, factor_probable, factor_to_limit};
-pub use fractions::{continued_fraction, convergents, egyptian_fraction};
+pub use fractions::{
+    ContinuedFraction, Convergents, Egyptian, continued_fraction, egyptian_fraction,
+};
 pub use order::{
     discrete_log, is_primitive_root, multiplicative_order, nthroot_mod, primitive_root,
 };

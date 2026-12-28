@@ -4,10 +4,109 @@ use sorrel_base::{Error, Limits, Result};
 use sorrel_int::{Fraction, Integer};
 use std::collections::HashMap;
 
+/// The terms of the continued fraction of (p + sqrt(d)) / q, one after another. They end for a
+/// rational number, where d is zero or a square, and go on for ever for any other.
+///
+/// ```
+/// use sorrel_base::{Limits, Result};
+/// use sorrel_int::Integer;
+/// use sorrel_prime::ContinuedFraction;
+/// // The square root of 7.
+/// let terms = ContinuedFraction::new(&Integer::ZERO, &Integer::ONE, &Integer::from(7), &Limits::none())?;
+/// let first: Result<Vec<Integer>> = terms.take(6).collect();
+/// assert_eq!(first?, [2, 1, 1, 1, 4, 1].map(Integer::from));
+/// # Ok::<(), sorrel_base::Error>(())
+/// ```
+pub struct ContinuedFraction(Rest);
+
+/// What is left of a number, turned upside down after each term.
+enum Rest {
+    /// The numbers above and below the line. The one below is zero when the terms have ended.
+    Rational(Integer, Integer),
+    /// (p + sqrt(d)) / q or (p - sqrt(d)) / q, where q divides d - p^2.
+    Quadratic {
+        p: Integer,
+        q: Integer,
+        d: Integer,
+        /// The whole part of the root, with its sign.
+        root: Integer,
+    },
+}
+
+impl ContinuedFraction {
+    /// Refuses a number below zero under the root, and zero below the line.
+    pub fn new(
+        p: &Integer,
+        q: &Integer,
+        d: &Integer,
+        limits: &Limits,
+    ) -> Result<ContinuedFraction> {
+        if d.is_negative() {
+            return Err(Error::invalid("a continued fraction of a number that is not real"));
+        }
+        if q.is_zero() {
+            return Err(Error::invalid("a continued fraction with zero below the line"));
+        }
+        let (root, is_square) = d.root(2, limits)?;
+        if is_square {
+            let x = Fraction::new(p + root, q.clone())?;
+            return Ok(ContinuedFraction(Rest::Rational(
+                x.numerator().clone(),
+                x.denominator().clone(),
+            )));
+        }
+        // Every step needs q to divide d - p^2, which scaling by q brings about. The root is then
+        // taken q times, so below zero it changes sides: (p + sqrt(d)) / q is
+        // (p q - sqrt(d q^2)) / q^2.
+        if (d - p * p).checked_quotient(q).is_some() {
+            return Ok(ContinuedFraction(Rest::Quadratic {
+                p: p.clone(),
+                q: q.clone(),
+                d: d.clone(),
+                root,
+            }));
+        }
+        let (p, d, below) = (p * q, d * q * q, q * q);
+        let (root, _) = d.root(2, limits)?;
+        // A root that is taken away rounds the other way, because it is never whole itself.
+        let root = if q.is_negative() { -root - 1 } else { root };
+        Ok(ContinuedFraction(Rest::Quadratic { p, q: below, d, root }))
+    }
+}
+
+impl Iterator for ContinuedFraction {
+    type Item = Result<Integer>;
+
+    fn next(&mut self) -> Option<Result<Integer>> {
+        match &mut self.0 {
+            Rest::Rational(_, below) if below.is_zero() => None,
+            Rest::Rational(above, below) => Some(above.div_rem(below).map(|(term, left)| {
+                *above = std::mem::replace(below, left);
+                term
+            })),
+            Rest::Quadratic { p, q, d, root } => {
+                Some(whole_part(&*p + &*root, q).inspect(|term| {
+                    *p = term * &*q - &*p;
+                    *q = (&*d - &*p * &*p).exact_quotient(q);
+                }))
+            }
+        }
+    }
+}
+
+/// The whole part of a number that is never whole, from the whole part `above` of its numerator.
+/// Dividing by a negative number rounds the numerator the other way, so it is turned around first.
+fn whole_part(above: Integer, q: &Integer) -> Result<Integer> {
+    match q.is_negative() {
+        false => Ok(above.div_rem(q)?.0),
+        true => Ok((-above - 1).div_rem(&-q.clone())?.0),
+    }
+}
+
 /// The terms of the continued fraction of (p + sqrt(d)) / q, and the part that repeats for ever.
 ///
-/// A rational number, where d is zero or a square, has no repeating part. Every other quadratic
-/// irrational has one (Lagrange, 1770), which is found as soon as a pair (p, q) comes back.
+/// A rational number has no repeating part. Every other number of this kind has one (Lagrange,
+/// 1770), which is found as soon as a pair (p, q) comes back.
 ///
 /// ```
 /// use sorrel_base::Limits;
@@ -24,116 +123,98 @@ pub fn continued_fraction(
     d: &Integer,
     limits: &Limits,
 ) -> Result<(Vec<Integer>, Vec<Integer>)> {
-    if d.is_negative() {
-        return Err(Error::invalid("a continued fraction of a number that is not real"));
-    }
-    if q.is_zero() {
-        return Err(Error::invalid("a continued fraction with zero below the line"));
-    }
-    let (root, is_square) = d.root(2, limits)?;
-    if is_square {
-        let whole = Fraction::new(p + root, q.clone())?;
-        return Ok((of_fraction(&whole, limits)?, Vec::new()));
-    }
-    periodic(p.clone(), q.clone(), d.clone(), limits)
-}
-
-/// The terms of a quadratic irrational, until a pair of numbers comes back. The first term is the
-/// only one that can be negative, because every later number is above one.
-fn periodic(
-    mut p: Integer,
-    mut q: Integer,
-    mut d: Integer,
-    limits: &Limits,
-) -> Result<(Vec<Integer>, Vec<Integer>)> {
-    // Every step needs q to divide d - p^2, which scaling by q brings about. The root is then taken
-    // q times, so below zero it changes sides: (p + sqrt(d)) / q is (p q - sqrt(d q^2)) / q^2.
-    let mut adds_root = true;
-    if (&d - &p * &p).checked_quotient(&q).is_none() {
-        adds_root = !q.is_negative();
-        (d, p, q) = (&d * &q * &q, &p * &q, &q * &q);
-    }
-    let (root, _) = d.root(2, limits)?;
-    // The whole part of the numerator. A root that is taken away rounds the other way, because it
-    // is never whole itself.
-    let above = if adds_root { root } else { -root - 1 };
+    let mut rest = ContinuedFraction::new(p, q, d, limits)?;
     let mut terms: Vec<Integer> = Vec::new();
     let mut seen: HashMap<(Integer, Integer), usize> = HashMap::new();
     // A period can be about as long as the root of d, so its memory is asked for as it doubles.
     let mut rooms = Vec::new();
-    while !seen.contains_key(&(p.clone(), q.clone())) {
+    loop {
         limits.check()?;
         if terms.len() >= 1024 && terms.len().is_power_of_two() {
             rooms.push(limits.room(terms.len().saturating_mul(256 + d.bits()))?);
         }
-        seen.insert((p.clone(), q.clone()), terms.len());
-        let term = whole_part(&p + &above, &q)?;
-        p = &term * &q - &p;
-        q = (&d - &p * &p).exact_quotient(&q);
-        terms.push(term);
-    }
-    let first = seen[&(p, q)];
-    let period = terms.split_off(first);
-    Ok((terms, period))
-}
-
-/// The whole part of a number that is never whole, from the whole part `above` of its numerator.
-/// Dividing by a negative number rounds the numerator the other way, so it is turned around first.
-fn whole_part(above: Integer, q: &Integer) -> Result<Integer> {
-    match q.is_negative() {
-        false => Ok(above.div_rem(q)?.0),
-        true => Ok((-above - 1).div_rem(&-q.clone())?.0),
-    }
-}
-
-/// The terms of the continued fraction of a rational number, which stop.
-fn of_fraction(x: &Fraction, limits: &Limits) -> Result<Vec<Integer>> {
-    let mut terms = Vec::new();
-    let mut rest = x.clone();
-    loop {
-        limits.check()?;
-        let whole = rest.floor();
-        terms.push(whole.clone());
-        rest = &rest - &Fraction::from(whole);
-        if rest.is_zero() {
-            return Ok(terms);
+        if let Rest::Quadratic { p, q, .. } = &rest.0
+            && let Some(first) = seen.insert((p.clone(), q.clone()), terms.len())
+        {
+            let period = terms.split_off(first);
+            return Ok((terms, period));
         }
-        rest = rest.inverse()?;
+        let Some(term) = rest.next() else { return Ok((terms, Vec::new())) };
+        terms.push(term?);
     }
 }
 
-/// The fractions that the terms of a continued fraction come to, one term at a time.
+/// The fractions that the terms of a continued fraction come to, one after another. The terms need
+/// not be whole.
 ///
 /// ```
-/// use sorrel_base::Limits;
-/// use sorrel_int::{Fraction, Integer};
-/// let terms: Vec<Integer> = [0, 2, 1, 2].iter().map(|&t| Integer::from(t)).collect();
-/// let found = sorrel_prime::convergents(&terms, &Limits::none()).unwrap();
-/// assert_eq!(found.last(), Fraction::new(3, 8).ok().as_ref());
+/// use sorrel_int::Fraction;
+/// use sorrel_prime::Convergents;
+/// let mut found = Convergents::default();
+/// assert_eq!(found.add(&Fraction::from(3))?, Fraction::from(3));
+/// assert_eq!(found.add(&Fraction::from(7))?, Fraction::new(22, 7)?);
+/// assert_eq!(found.add(&Fraction::from(16))?, Fraction::new(355, 113)?);
+/// # Ok::<(), sorrel_base::Error>(())
 /// ```
-pub fn convergents(terms: &[Integer], limits: &Limits) -> Result<Vec<Fraction>> {
-    let mut found = Vec::new();
-    let (mut above, mut below) = ((Integer::ONE, Integer::ZERO), (Integer::ZERO, Integer::ONE));
-    for term in terms {
-        limits.check()?;
-        above = (&above.1 + term * &above.0, above.0);
-        below = (&below.1 + term * &below.0, below.0);
-        found.push(Fraction::new(above.0.clone(), below.0.clone())?);
-    }
-    Ok(found)
+pub struct Convergents {
+    /// The numbers above and below the line of the last fraction, and of the one before.
+    last: (Fraction, Fraction),
+    before: (Fraction, Fraction),
 }
 
-/// The denominators of unit fractions that add up to a positive rational number, taking the largest
-/// unit fraction below the rest at every step (Fibonacci and Sylvester, "greedy").
+impl Default for Convergents {
+    /// Before the first term.
+    fn default() -> Self {
+        let (zero, one) = (Fraction::from(0), Fraction::from(1));
+        Convergents { last: (one.clone(), zero.clone()), before: (zero, one) }
+    }
+}
+
+impl Convergents {
+    /// The fraction up to one more term. Terms below one can lead to a division by zero.
+    pub fn add(&mut self, term: &Fraction) -> Result<Fraction> {
+        let above = &self.before.0 + &(term * &self.last.0);
+        let below = &self.before.1 + &(term * &self.last.1);
+        self.before = std::mem::replace(&mut self.last, (above, below));
+        Ok(&self.last.0 * &self.last.1.inverse()?)
+    }
+}
+
+/// How to write a fraction below one as a sum of unit fractions that are all different.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Egyptian {
+    /// The largest unit fraction that fits, again and again (Fibonacci, 1202).
+    Greedy,
+    /// Begins with equal parts, and puts 1/(k + 1) and 1/(k (k + 1)) for the second of two equal
+    /// ones (Graham and Jewett; Beeckmans, "The splitting algorithm for Egyptian fractions",
+    /// Journal of Number Theory 43, 1993, proves that it ends). The numbers become huge.
+    GrahamJewett,
+    /// The same, but two equal parts become one if that is possible, and otherwise two smaller ones
+    /// (Takenouchi, 1921).
+    Takenouchi,
+    /// Takes off 1/(a b), where a is the inverse of the number above the line modulo b, the one
+    /// below it (Golomb, "An algebraic algorithm for the representation problems of the Ahmes
+    /// papyrus", American Mathematical Monthly 69, 1962).
+    Golomb,
+}
+
+/// The denominators of different unit fractions that add up to a positive rational number. What is
+/// above one is taken off as 1 + 1/2 + 1/3 and so on by every method.
 ///
 /// ```
-/// use sorrel_base::Limits;
-/// use sorrel_int::{Fraction, Integer};
-/// let parts = sorrel_prime::egyptian_fraction(&Fraction::new(3, 7).unwrap(), &Limits::none());
-/// let values: Vec<i64> = parts.unwrap().iter().map(|d| d.to_i64().unwrap()).collect();
-/// assert_eq!(values, [3, 11, 231]);
+/// use sorrel_base::{Limits, Result};
+/// use sorrel_int::Fraction;
+/// use sorrel_prime::{Egyptian, egyptian_fraction};
+/// let x = Fraction::new(3, 7)?;
+/// let parts = |method| -> Result<Vec<i64>> {
+///     let parts = egyptian_fraction(&x, method, &Limits::none())?;
+///     Ok(parts.iter().map(|d| d.to_i64().unwrap()).collect())
+/// };
+/// assert_eq!(parts(Egyptian::Greedy)?, [3, 11, 231]);
+/// assert_eq!(parts(Egyptian::Takenouchi)?, [4, 7, 28]);
+/// # Ok::<(), sorrel_base::Error>(())
 /// ```
-pub fn egyptian_fraction(x: &Fraction, limits: &Limits) -> Result<Vec<Integer>> {
+pub fn egyptian_fraction(x: &Fraction, method: Egyptian, limits: &Limits) -> Result<Vec<Integer>> {
     if x.is_zero() || x.is_negative() {
         return Err(Error::invalid("an Egyptian fraction of a number that is not positive"));
     }
@@ -145,10 +226,18 @@ pub fn egyptian_fraction(x: &Fraction, limits: &Limits) -> Result<Vec<Integer>> 
         return Ok(vec![Integer::ONE, below.clone()]);
     }
     let (mut parts, rest) = harmonic(x, limits)?;
-    if rest.is_zero() {
+    let (above, below) = (rest.numerator(), rest.denominator());
+    if above.is_zero() {
         return Ok(parts);
     }
-    greedy(rest.numerator().clone(), rest.denominator().clone(), &mut parts, limits)?;
+    match method {
+        Egyptian::Greedy => greedy(above.clone(), below.clone(), &mut parts, limits)?,
+        Egyptian::Golomb => parts.extend(by_inverses(above.clone(), below.clone(), limits)?),
+        Egyptian::Takenouchi if *above == 3 => parts.extend(three_over(below)),
+        Egyptian::Takenouchi | Egyptian::GrahamJewett => {
+            parts.extend(split_equal_parts((above, below), method, limits)?);
+        }
+    }
     Ok(parts)
 }
 
@@ -187,6 +276,64 @@ fn greedy(above: Integer, below: Integer, parts: &mut Vec<Integer>, limits: &Lim
     Ok(())
 }
 
+/// Golomb's steps. With a x = 1 + b c, the fraction x / b is c / a + 1 / (a b), and c is below x.
+fn by_inverses(above: Integer, below: Integer, limits: &Limits) -> Result<Vec<Integer>> {
+    let (mut above, mut below) = (above, below);
+    let (mut parts, mut rooms) = (Vec::new(), Vec::new());
+    while !above.is_one() {
+        limits.check()?;
+        // There can be as many parts as the number above the line says.
+        if parts.len() >= 1024 && parts.len().is_power_of_two() {
+            rooms.push(limits.room(parts.len().saturating_mul(64 + below.bits() / 4))?);
+        }
+        let inverse = above.inverse_mod(&below)?;
+        parts.push(&inverse * &below);
+        above = (&above * &inverse - 1).exact_quotient(&below);
+        below = inverse;
+    }
+    parts.push(below);
+    parts.sort_unstable();
+    Ok(parts)
+}
+
+/// 3/n for an n that 3 doesn't divide, as Takenouchi writes it: 1/(n/2) + 1/n for an even n, and
+/// 1/m + 1/n + 1/(m n) with m = (n + 1) / 2 for an odd one.
+fn three_over(n: &Integer) -> Vec<Integer> {
+    let half = &(n + 1) >> 1;
+    match n.is_even() {
+        true => vec![half, n.clone()],
+        false => vec![half.clone(), n.clone(), half * n],
+    }
+}
+
+/// Begins with as many equal parts as the number above the line says, and changes the first two
+/// that are equal until all are different.
+fn split_equal_parts(
+    (above, below): (&Integer, &Integer),
+    method: Egyptian,
+    limits: &Limits,
+) -> Result<Vec<Integer>> {
+    let count = above.to_usize().unwrap_or(usize::MAX);
+    let mut rooms = vec![limits.room(count.saturating_mul(32 + below.bits() / 8))?];
+    let mut parts = vec![below.clone(); count];
+    while let Some(place) = parts.windows(2).position(|pair| pair[0] == pair[1]) {
+        limits.check()?;
+        let k = parts.remove(place + 1);
+        let half = &(&k + 1) >> 1;
+        let new = match (method, k.is_even()) {
+            (Egyptian::Takenouchi, true) => vec![half],
+            (Egyptian::Takenouchi, false) => vec![&k * &half, half],
+            _ => vec![k.clone(), &k + 1, &k * &(&k + 1)],
+        };
+        parts.remove(place);
+        for part in new {
+            rooms.push(limits.room(32 + part.bits() / 8)?);
+            parts.insert(parts.partition_point(|other| *other < part), part);
+        }
+    }
+    Ok(parts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,10 +345,34 @@ mod tests {
         for above in -20i64..20 {
             for below in 1i64..20 {
                 let x = Fraction::new(above, below).unwrap();
-                let terms = of_fraction(&x, &none).unwrap();
-                assert!(terms.iter().skip(1).all(|t| *t > Integer::ZERO), "{x}");
-                assert_eq!(convergents(&terms, &none).unwrap().last(), Some(&x), "{x}");
+                let (above, below) = (Integer::from(above), Integer::from(below));
+                let (terms, period) =
+                    continued_fraction(&above, &below, &Integer::ZERO, &none).unwrap();
+                assert!(period.is_empty() && terms.iter().skip(1).all(|t| *t > 0), "{x}");
+                let mut found = Convergents::default();
+                let all = terms.into_iter().map(|t| found.add(&Fraction::from(t)).unwrap());
+                assert_eq!(all.last(), Some(x));
             }
+        }
+    }
+
+    /// The convergents of the square root of 2 come closer and closer, from both sides in turn.
+    #[test]
+    fn convergents_of_a_root() {
+        let two = Fraction::from(2);
+        let terms = ContinuedFraction::new(
+            &Integer::ZERO,
+            &Integer::ONE,
+            &Integer::from(2),
+            &Limits::none(),
+        );
+        let mut found = Convergents::default();
+        for (place, term) in terms.unwrap().take(40).enumerate() {
+            let x = found.add(&Fraction::from(term.unwrap())).unwrap();
+            let far = &(&x * &x) - &two;
+            assert_eq!(far.is_negative(), place % 2 == 0, "{x}");
+            // They are p / q with p^2 - 2 q^2 = 1 or -1.
+            assert_eq!(far.numerator().abs(), Integer::ONE, "{x}");
         }
     }
 
@@ -260,28 +431,48 @@ mod tests {
     #[test]
     fn egyptian_fractions_add_up() {
         let none = Limits::none();
-        for above in 1i64..12 {
-            for below in above..12 {
-                check_parts(above, below);
-            }
+        let methods =
+            [Egyptian::Greedy, Egyptian::GrahamJewett, Egyptian::Takenouchi, Egyptian::Golomb];
+        let fractions = || (1i64..12).flat_map(|b| (1..=b).map(move |a| (a, b)));
+        for method in methods {
+            // The numbers of Graham and Jewett's method are too long to be quick for more parts.
+            let most = if method == Egyptian::GrahamJewett { 5 } else { 11 };
+            fractions().filter(|x| x.0 <= most).for_each(|x| check_parts(x, method));
         }
         // A number above one begins with 1 + 1/2 + 1/3 and so on, and the denominators of that sum
         // grow as fast as its length, so only small ones are quick.
-        for (above, below) in [(3, 2), (2, 1), (7, 3), (3, 1), (9, 2)] {
-            check_parts(above, below);
+        for x in [(3, 2), (2, 1), (7, 3), (3, 1), (9, 2)] {
+            check_parts(x, Egyptian::Greedy);
         }
-        assert!(egyptian_fraction(&Fraction::from(0), &none).is_err());
-        assert!(egyptian_fraction(&Fraction::new(-1, 2).unwrap(), &none).is_err());
+        for x in [Fraction::from(0), Fraction::new(-1, 2).unwrap()] {
+            assert!(methods.iter().all(|&method| egyptian_fraction(&x, method, &none).is_err()));
+        }
+    }
+
+    /// 8/3 and 3/7, whose parts SymPy names in its documentation.
+    #[test]
+    fn known_egyptian_fractions() {
+        let parts = |above: i64, below: i64, method| -> Vec<i64> {
+            let x = Fraction::new(above, below).unwrap();
+            let parts = egyptian_fraction(&x, method, &Limits::none()).unwrap();
+            parts.iter().map(|d| d.to_i64().unwrap()).collect()
+        };
+        assert_eq!(parts(8, 3, Egyptian::Greedy), [1, 2, 3, 4, 5, 6, 7, 14, 420]);
+        let golomb = [1, 2, 3, 4, 5, 6, 7, 14, 574, 2788, 6460, 11590, 33062, 113820];
+        assert_eq!(parts(8, 3, Egyptian::Golomb), golomb);
+        assert_eq!(parts(3, 7, Egyptian::GrahamJewett), [7, 8, 9, 56, 57, 72, 3192]);
+        assert_eq!(parts(3, 7, Egyptian::Takenouchi), [4, 7, 28]);
+        assert_eq!(parts(3, 7, Egyptian::Golomb), [3, 15, 35]);
     }
 
     /// The unit fractions of one number add up to it, and no denominator comes twice.
-    fn check_parts(above: i64, below: i64) {
+    fn check_parts((above, below): (i64, i64), method: Egyptian) {
         let x = Fraction::new(above, below).unwrap();
-        let parts = egyptian_fraction(&x, &Limits::none()).unwrap();
+        let parts = egyptian_fraction(&x, method, &Limits::none()).unwrap();
         let sum = parts.iter().try_fold(Fraction::from(0), |sum, part| {
             Ok::<Fraction, Error>(&sum + &Fraction::new(Integer::ONE, part.clone())?)
         });
-        assert_eq!(sum.unwrap(), x, "{x} gave {parts:?}");
-        assert!(parts.windows(2).all(|pair| pair[0] != pair[1]), "{x}");
+        assert_eq!(sum.unwrap(), x, "{method:?}: {x} gave {parts:?}");
+        assert!(parts.windows(2).all(|pair| pair[0] < pair[1]), "{method:?}: {x} gave {parts:?}");
     }
 }

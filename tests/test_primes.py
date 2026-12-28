@@ -118,8 +118,51 @@ def test_congruences_and_continued_fractions():
     assert sorrel.continued_fraction(Fraction(3, 8)) == [0, 2, 1, 2]
     assert sorrel.continued_fraction_periodic(3, 2, 7) == [2, [1, 4, 1, 1]]
     convergents = sorrel.continued_fraction_convergents([0, 2, 1, 2])
-    assert convergents == [0, Fraction(1, 2), Fraction(1, 3), Fraction(3, 8)]
-    assert sorrel.egyptian_fraction(Fraction(3, 7)) == [3, 11, 231]
+    assert list(convergents) == [0, Fraction(1, 2), Fraction(1, 3), Fraction(3, 8)]
+
+
+def test_continued_fractions_of_numbers_with_a_root():
+    sqrt = sorrel.sqrt
+    for x, (p, q, d, s) in {
+        sqrt(7): (0, 1, 7, 1),
+        (1 + 2 * sqrt(3)) / 5: (1, 5, 3, 2),
+        Fraction(1, 6) - 3 * sqrt(5) / 4: (2, 12, 5, -9),
+        (1 - sqrt(2)) ** 2: (3, 1, 2, -2),
+        -sqrt(12) / 7: (0, 7, 3, -2),
+    }.items():
+        terms = sorrel.continued_fraction(x)
+        assert terms == sorrel.continued_fraction_periodic(p, q, d, s), x
+        first = list(itertools.islice(sorrel.continued_fraction_iterator(x), 20))
+        repeated = itertools.chain(terms[:-1], itertools.cycle(terms[-1]))
+        assert first == list(itertools.islice(repeated, 20)), x
+        *_, last = itertools.islice(sorrel.continued_fraction_convergents(terms), 20)
+        assert math.isclose(last, (p + s * math.sqrt(d)) / q), x
+    for x in [sorrel.pi, sqrt(2) + sqrt(3), sqrt(-2), sqrt(sorrel.Symbol("x"))]:
+        with pytest.raises(sorrel.Unsupported, match="the continued fraction of"):
+            sorrel.continued_fraction(x)
+
+
+def test_convergents_take_any_terms():
+    terms = [1, Fraction(1, 2), -7, Fraction(1, 4)]
+    found = sorrel.continued_fraction_convergents(iter(terms))
+    assert list(found) == [1, 3, Fraction(19, 5), 7]
+    assert list(sorrel.continued_fraction_convergents([])) == []
+    with pytest.raises(ZeroDivisionError):
+        list(sorrel.continued_fraction_convergents([1, 0]))
+
+
+def test_egyptian_fractions_by_every_method():
+    known = {
+        "Greedy": [3, 11, 231],
+        "Graham Jewett": [7, 8, 9, 56, 57, 72, 3192],
+        "Takenouchi": [4, 7, 28],
+        "Golomb": [3, 15, 35],
+    }
+    for algorithm, parts in known.items():
+        assert sorrel.egyptian_fraction(Fraction(3, 7), algorithm) == parts
+        assert sum(Fraction(1, part) for part in parts) == Fraction(3, 7)
+    with pytest.raises(ValueError, match="no algorithm"):
+        sorrel.egyptian_fraction(Fraction(3, 7), "Ahmes")
 
 
 def test_the_other_numbers_of_number_theory():
@@ -142,7 +185,5 @@ def test_the_other_numbers_of_number_theory():
 def test_what_sorrel_lacks_is_refused_by_name():
     with pytest.raises(sorrel.Unsupported, match="generator"):
         sorrel.divisors(12, generator=True)
-    with pytest.raises(sorrel.Unsupported, match="Golomb"):
-        sorrel.egyptian_fraction(Fraction(3, 7), "Golomb")
     with pytest.raises(TypeError, match="rounded number"):
         sorrel.isprime(7.0)
