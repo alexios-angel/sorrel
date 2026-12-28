@@ -57,3 +57,12 @@ fn bad_files_and_unknown_questions_have_their_own_exit_codes() {
     assert_eq!(ask("short", &whole[..whole.len() - 1]).0, Some(2));
     assert_eq!(ask("unknown", &question("ints_guess", &[&[1]])).0, Some(3));
 }
+
+#[test]
+fn the_areas_leave_the_questions_of_others_alone() {
+    // These two are asked last, so every other area has seen the questions before.
+    let smith = question("lattice_smith", &[&[2, 2], &[2, 4, 6, 8]]);
+    assert_eq!(ask("smith", &smith), (Some(0), hash(&[2, 0, 0, 4])));
+    let factors = question("intpoly_factor", &[&[-1, 0, 1]]);
+    assert_eq!(ask("factors", &factors).0, Some(0));
+}
