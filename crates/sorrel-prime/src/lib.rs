@@ -9,5 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod sieve;
+mod word;
 
 pub use sieve::Primes;
+pub use word::factor_word;
