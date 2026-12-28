@@ -5,7 +5,8 @@
 //! modulo m q for some q that divides m, so the precision doubles at most (von zur Gathen and Gerhard,
 //! "Modern Computer Algebra", third edition, 2013). As in FLINT, the step works with the error
 //! (f - g h) / m modulo q, whose numbers are only as long as q, so they are words until q gets that
-//! large. The last step leaves s and t out, since they aren't needed any more.
+//! large. The last step leaves s and t behind, since they are only needed if the factors are lifted
+//! further, and then they catch up first.
 
 use sorrel_base::{Limits, Result};
 use sorrel_int::Integer;

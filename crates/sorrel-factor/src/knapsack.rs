@@ -32,10 +32,12 @@
 //! squared length of the rows of the factors, (r + 1) 2^(2 weight). Here it grows with a proven bound
 //! of the entry of each new column, rounding errors included, so that the row of a factor is never
 //! thrown away. Columns are rounded to the nearest integer instead of cut off. The bounds of the
-//! coefficients of (f / h) h' are worked out exactly at a rational point instead of in doubles, and
-//! the (f / g_i) g_i' by a division and a product modulo P instead of as power series at both ends.
-//! The product of each set is taken times the highest coefficient of f. The lifting starts again at
-//! each precision, and sets of equal columns are found by comparing them instead of their hashes.
+//! coefficients of (f / h) h' are worked out exactly at a rational point instead of in doubles. The
+//! columns of each end are worked out in batches of four and more that double as they are needed,
+//! where FLINT works out 10 to 50 of both ends at a time. Primes that divide f(0) are not used, so
+//! that the lowest coefficients of the g_i are units. The product of each set is taken times the
+//! highest coefficient of f, and sets of equal columns are found by comparing them instead of their
+//! hashes.
 
 use crate::hensel::Lifting;
 use sorrel_base::{Error, Limits, Result};
