@@ -12,7 +12,10 @@
 //! that only the factors that are found cheaply count: the primes below 2048 and what the first
 //! level of the elliptic curves splits off. Each factor is proven prime itself, which ends because
 //! they are smaller, and one whose proof is out of reach doesn't count. When the known part stays
-//! below the square root, or the number is above [`PROVABLE_BITS`], a proof is refused by name.
+//! below the square root, the factors of n + 1 are tried in the same way with sequences of Lucas
+//! (Morrison, "A note on primality testing using Lucas sequences", Mathematics of Computation 29,
+//! 1975). When neither is enough, or the number is above [`PROVABLE_BITS`], a proof is refused by
+//! name.
 
 use crate::factor::{split, split_partly};
 use crate::primality::{Primality, primality};
@@ -24,7 +27,7 @@ use sorrel_int::Integer;
 /// and it covers products of two primes of 60 digits.
 const COMPLETE_BITS: usize = 168;
 
-/// Up to how many bits a proof is tried at all, with the cheap factors of n - 1.
+/// Up to how many bits a proof is tried at all, with the cheap factors of n - 1 and n + 1.
 pub(crate) const PROVABLE_BITS: usize = 1024;
 
 /// How many bases are tried for one prime factor of n - 1. One of the first few always works for a
@@ -96,32 +99,134 @@ pub fn previous_prime(n: &Integer, limits: &Limits) -> Result<Option<Integer>> {
     }
 }
 
-/// Proves a probable prime with the factors of n - 1, or refuses by name.
+/// Proves a probable prime with the factors of n - 1 or of n + 1, or refuses by name.
 fn prove(n: &Integer, limits: &Limits) -> Result<bool> {
     if n.bits() > PROVABLE_BITS {
         return Err(unproven(n));
     }
-    let less = n - 1;
-    let factors = match n.bits() <= COMPLETE_BITS {
-        true => split(&less, limits)?,
-        false => split_partly(&less, limits)?,
-    };
-    let mut known = Integer::ONE;
-    for (q, exponent) in factors {
-        if is_proven_prime(&q, limits)? && has_witness(n, &less, &q, limits)? {
-            known *= q.power(exponent);
-        }
-    }
-    // Every prime factor of n is one more than a multiple of the known part, so above the square
-    // root there is only one, n itself.
-    match &known * &known > *n {
+    match proves_by_less_one(n, limits)? || proves_by_plus_one(n, limits)? {
         true => Ok(true),
         false => Err(unproven(n)),
     }
 }
 
-/// Whether a factor of n - 1 is proven prime. A composite one, and one whose proof is out of
-/// reach, are no part of the known part.
+/// Whether the known part of n - 1 proves n prime.
+fn proves_by_less_one(n: &Integer, limits: &Limits) -> Result<bool> {
+    let less = n - 1;
+    let mut known = Integer::ONE;
+    for (q, exponent) in proven_factors(&less, n, limits)? {
+        if has_witness(n, &less, &q, limits)? {
+            known *= q.power(exponent);
+        }
+    }
+    // Every prime factor of n is one more than a multiple of the known part, so above the square
+    // root there is only one, n itself.
+    Ok(&known * &known > *n)
+}
+
+/// Whether the known part of n + 1 proves n prime, with a sequence of Lucas whose Q and
+/// D = P^2 - 4Q are no squares modulo n, for P from 1 on.
+///
+/// If n divides U_(n+1), and U_((n+1)/q) is coprime to n for every prime q of the known part, then
+/// every prime factor of n is one more or one less than a multiple of the known part. So n is prime
+/// when the known part is above sqrt(n) + 1. A Q that is a square would never do for q = 2, as
+/// U_((n+1)/2) is then a multiple of every prime n (Lehmer, 1930).
+fn proves_by_plus_one(n: &Integer, limits: &Limits) -> Result<bool> {
+    let Some(q) = non_residue(n)? else { return Ok(false) };
+    let primes = proven_factors(&(n + 1), n, limits)?;
+    for p in 1..BASES as i64 {
+        let known = known_by_lucas(n, (p, q), &primes, limits)?;
+        if known.is_some_and(|known| (&known - 1) * (&known - 1) > *n) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The first of 2, -2, 3, -3 and so on that is no square modulo n.
+fn non_residue(n: &Integer) -> Result<Option<i64>> {
+    for q in (2..BASES as i64).flat_map(|q| [q, -q]) {
+        if Integer::from(q).div_rem(n)?.1.jacobi(n)? == -1 {
+            return Ok(Some(q));
+        }
+    }
+    Ok(None)
+}
+
+/// The part of n + 1 whose primes the sequence with P and Q vouches for, or nothing when D is a
+/// square modulo n, or n doesn't divide U_(n+1).
+fn known_by_lucas(
+    n: &Integer,
+    (p, q): (i64, i64),
+    primes: &[(Integer, u64)],
+    limits: &Limits,
+) -> Result<Option<Integer>> {
+    if Integer::from(p * p - 4 * q).div_rem(n)?.1.jacobi(n)? != -1 {
+        return Ok(None);
+    }
+    let (pq, more) = ((Integer::from(p), Integer::from(q)), n + 1);
+    if !scaled_u((&pq.0, &pq.1), &more, n, limits)?.is_zero() {
+        return Ok(None);
+    }
+    let mut known = Integer::ONE;
+    for (prime, exponent) in primes {
+        let scaled = scaled_u((&pq.0, &pq.1), &more.exact_quotient(prime), n, limits)?;
+        if scaled.gcd_within(n, limits)?.is_one() {
+            known *= prime.power(*exponent);
+        }
+    }
+    Ok(Some(known))
+}
+
+/// D U_k modulo n, which is 2 V_(k+1) - P V_k. D is coprime to n, so this is zero or coprime to n
+/// exactly when U_k is.
+fn scaled_u(
+    (p, q): (&Integer, &Integer),
+    k: &Integer,
+    n: &Integer,
+    limits: &Limits,
+) -> Result<Integer> {
+    let reduce = |x: Integer| -> Result<Integer> { Ok(x.div_rem(n)?.1) };
+    // V_j, V_(j+1) and Q^j, from V_0 = 2, V_1 = P and Q^0 = 1.
+    let (mut v, mut next, mut power) = (Integer::from(2), reduce(p.clone())?, Integer::ONE);
+    for place in (0..k.bits()).rev() {
+        if place % 64 == 0 {
+            limits.check()?;
+        }
+        // V_(2j+1) = V_j V_(j+1) - P Q^j.
+        let cross = reduce(&v * &next - p * &power)?;
+        if k.bit(place) {
+            // V_(2j+2) = V_(j+1)^2 - 2 Q^(j+1), and Q^(2j+1) = Q^j Q^(j+1).
+            let up = reduce(&power * q)?;
+            (v, next) = (cross, reduce(&next * &next - &up * 2)?);
+            power = reduce(&power * &up)?;
+        } else {
+            // V_2j = V_j^2 - 2 Q^j, and Q^2j.
+            (v, next) = (reduce(&v * &v - &power * 2)?, cross);
+            power = reduce(&power * &power)?;
+        }
+    }
+    reduce(next * 2 - p * v)
+}
+
+/// The prime factors of a neighbour of n that are proven, with their exponents: all of them up to
+/// [`COMPLETE_BITS`], and the cheap ones above.
+fn proven_factors(m: &Integer, n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64)>> {
+    let factors = match n.bits() <= COMPLETE_BITS {
+        true => split(m, limits)?,
+        false => split_partly(m, limits)?,
+    };
+    let mut proven = Vec::new();
+    for (q, exponent) in factors {
+        if is_proven_prime(&q, limits)? {
+            proven.push((q, exponent));
+        }
+    }
+    Ok(proven)
+}
+
+/// Whether a factor of a neighbour of n is proven prime. A composite one, and one whose proof is
+/// out of reach, are no part of the known part.
 fn is_proven_prime(q: &Integer, limits: &Limits) -> Result<bool> {
     match is_prime(q, limits) {
         Err(Error::Unsupported(_)) => Ok(false),
@@ -201,6 +306,48 @@ pub(crate) mod tests {
         let none = Limits::none();
         for n in [561, 1387, 2047, 3277] {
             assert!(prove(&Integer::from(n), &none).is_err(), "{n}");
+        }
+    }
+
+    /// Composite numbers with a sequence of Lucas where n divides U_(n+1), so that only the
+    /// greatest common divisors keep them from being proven.
+    #[test]
+    fn composite_numbers_are_never_proven_by_n_plus_one() {
+        let none = Limits::none();
+        for n in [15, 21, 33, 35, 39, 51, 55, 63, 65, 75, 87, 91] {
+            assert!(!proves_by_plus_one(&Integer::from(n), &none).unwrap(), "{n}");
+        }
+    }
+
+    /// The values of D U_k against the sequence itself: U_0 = 0, U_1 = 1, and
+    /// U_(k+1) = P U_k - Q U_(k-1).
+    #[test]
+    fn lucas_sequences_against_their_recurrence() {
+        for (p, q) in [(3i64, 2i64), (1, -3), (5, 7), (4, 1)] {
+            check_sequence(p, q);
+        }
+    }
+
+    fn check_sequence(p: i64, q: i64) {
+        let (none, n) = (Limits::none(), Integer::from(1_000_003));
+        let pq = (Integer::from(p), Integer::from(q));
+        let (mut before, mut u) = (Integer::ZERO, Integer::ONE);
+        for k in 1..200i64 {
+            let wanted = (&u * (p * p - 4 * q)).div_rem(&n).unwrap().1;
+            let found = scaled_u((&pq.0, &pq.1), &Integer::from(k), &n, &none).unwrap();
+            assert_eq!(found, wanted, "P = {p}, Q = {q}, k = {k}");
+            (before, u) = (u.clone(), (&u * p - before * q).div_rem(&n).unwrap().1);
+        }
+    }
+
+    /// Primes whose n + 1 has only small factors: 3 * 2^206 - 1 and 2^607 - 1.
+    #[test]
+    fn proves_primes_with_part_of_n_plus_one() {
+        let none = Limits::none();
+        let two = Integer::from(2);
+        for n in [two.power(206) * 3 - 1, two.power(607) - 1] {
+            assert!(!proves_by_less_one(&n, &none).unwrap(), "{n}");
+            assert!(is_prime(&n, &none).unwrap(), "{n}");
         }
     }
 
