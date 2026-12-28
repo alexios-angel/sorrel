@@ -67,6 +67,19 @@ impl<E> Matrix<E> {
         &self.entries
     }
 
+    /// The entries row by row, to change them in place.
+    ///
+    /// ```
+    /// use sorrel_matrix::Matrix;
+    /// let mut a = Matrix::new(1, 2, vec![1, 2]).unwrap();
+    /// a.entries_mut()[1] = 5;
+    /// assert_eq!(a.get(0, 1), Some(&5));
+    /// ```
+    #[must_use]
+    pub fn entries_mut(&mut self) -> &mut [E] {
+        &mut self.entries
+    }
+
     /// The entries row by row, and nothing else is kept.
     #[must_use]
     pub fn into_entries(self) -> Vec<E> {
