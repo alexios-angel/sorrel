@@ -126,6 +126,11 @@ impl Integer {
         }
         let modulus = modulus.abs();
         let a = self.div_rem(&modulus)?.1;
+        // Whole numbers are the most common answer, and they need no search.
+        let whole = if &a << 1 > modulus { &a - &modulus } else { a.clone() };
+        if whole.compare_sizes(most[0]).is_le() && *most[1] >= Integer::ONE {
+            return Ok(Some(whole.into()));
+        }
         let (above, below) = modulus.with_digits(|_, m| {
             let steps = |a: &[u64], most: &[u64]| digits::halfway(m, a, most, limits);
             let (is_negative, n, d) =
