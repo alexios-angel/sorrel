@@ -209,7 +209,8 @@ fn passing(
 ) -> Result<Option<Integer>> {
     for k in places {
         let candidate = start + 2 * k as i64;
-        if probable_primality(&candidate, limits)? == Primality::ProbablePrime {
+        // A candidate below 2^64 is answered with a proof, which counts here as well.
+        if probable_primality(&candidate, limits)? != Primality::Composite {
             return Ok(Some(candidate));
         }
     }
