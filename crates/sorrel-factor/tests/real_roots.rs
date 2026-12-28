@@ -212,6 +212,24 @@ fn shorter_intervals() {
     assert_eq!(half.map(text).unwrap(), "1/2 1/2");
 }
 
+/// The root between two others is found, whichever end comes first.
+#[test]
+fn intervals_that_end_at_roots() {
+    let roots = [(-3, 1), (-5, 2), (-1, 1), (1, 2), (1, 1), (7, 3)];
+    let factors = roots.map(|(above, below)| poly(&[-above, below]));
+    let f = factors.iter().fold(ring().one(), |f, g| ring().mul(&f, g));
+    let refine = |ends: [usize; 2], steps| {
+        let ends = ends.map(|i| fraction(roots[i].0, roots[i].1));
+        refine_root(&ring(), &f, &ends, None, Some(steps), &NONE).unwrap()
+    };
+    for (ends, inside) in [([0, 2], 1), ([2, 0], 1), ([3, 5], 4), ([5, 3], 4)] {
+        let root = &fraction(roots[inside].0, roots[inside].1);
+        for [u, v] in (0..20).map(|steps| refine(ends, steps)) {
+            assert!((u < *root && *root < v) || (u == *root && v == *root), "{u} {v}");
+        }
+    }
+}
+
 #[test]
 fn odd_questions() {
     let (none, all) = (poly(&[]), RootSearch::default());

@@ -909,3 +909,10 @@ file = "crates/sorrel-factor/src/real_roots.rs"
 old = "piece.a = &piece.a << bits;"
 new = "piece.a = &piece.a << 0;"
 test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "an end that is a root is taken for the root inside an interval"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "        piece.f.drain(..zeros);\n"
+new = "        piece.f.drain(..zeros.min(0));\n"
+test = "-p sorrel-factor --test real_roots"
