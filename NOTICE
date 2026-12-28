@@ -18,6 +18,8 @@ These are the files, and where their code comes from:
                                         hnf_pernet_stein.c
   crates/sorrel-lattice/src/smith.rs  FLINT 3.6.0, src/fmpz_mat/snf_transform.c, snf_diagonal.c and
                                         snf_iter_bound.c
+  crates/sorrel-mpoly/src/lift.rs     FLINT 3.6.0, src/fmpz_mpoly_factor/mpoly_hlift.c and mpoly_pfrac.c
+  crates/sorrel-mpoly/src/wang.rs     FLINT 3.6.0, src/fmpz_mpoly_factor/irred_wang.c and lcc_wang.c
   crates/sorrel-py/src/work.rs        Zorn, crates/zorn-py/src/solver.rs
   tests/test_crates.py                Zorn, tests/test_crates.py
 
@@ -25,5 +27,53 @@ Zorn is Copyright 2026 Alexios Angel, and it is under the Apache License, versio
 LLVM-exception: https://github.com/alexios-angel/zorn
 
 FLINT is Copyright its authors; the lines of the files above name William Hart, Andy Novocin, Abhinav
-Baid, Fredrik Johansson, Alex J. Best, Jean Kieffer and Edgar Costa. It is under the GNU LGPL,
-version 3 or later: https://flintlib.org
+Baid, Fredrik Johansson, Alex J. Best, Jean Kieffer, Edgar Costa and Daniel Schultz. It is under the
+GNU LGPL, version 3 or later: https://flintlib.org
+
+  crates/sorrel-expr/src/collect.rs   SymPy, simplify/radsimp.py
+  crates/sorrel-expr/src/expand.rs    SymPy, core/expr.py, core/mul.py, core/power.py
+  crates/sorrel-expr/src/facts.rs     SymPy, core/assumptions.py
+  crates/sorrel-expr/src/order.rs     SymPy, core/basic.py, core/expr.py, core/numbers.py
+  crates/sorrel-expr/src/polynomials.rs  SymPy, core/exprtools.py, polys/polyutils.py
+  crates/sorrel-expr/src/power.rs     SymPy, core/power.py
+  crates/sorrel-expr/src/print.rs     SymPy, printing/str.py
+  crates/sorrel-expr/src/product.rs   SymPy, core/mul.py
+  crates/sorrel-expr/src/roots.rs     SymPy, core/numbers.py, core/mul.py
+  crates/sorrel-expr/src/substitute.rs  SymPy, core/add.py, core/mul.py, core/power.py
+  crates/sorrel-expr/src/together.rs  SymPy, core/exprtools.py, polys/rationaltools.py
+  python/sorrel/symbols.py            SymPy, core/symbol.py
+
+These follow the rules of SymPy 1.14 and were written anew. SymPy is under this licence:
+
+  Copyright (c) 2006-2023 SymPy Development Team
+
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+    a. Redistributions of source code must retain the above copyright notice,
+       this list of conditions and the following disclaimer.
+    b. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    c. Neither the name of SymPy nor the names of its contributors
+       may be used to endorse or promote products derived from this software
+       without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED. IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE FOR
+  ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+  CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+  OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+  DAMAGE.
+
+  crates/sorrel-expr/src/node.rs      SymEngine, symengine/add.h, symengine/mul.h
+
+Only the idea of how a sum and a product are stored comes from there. SymEngine is Copyright (c) 2013-2017
+SymEngine Development Team, under the MIT licence: https://github.com/symengine/symengine

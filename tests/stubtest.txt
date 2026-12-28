@@ -1,0 +1,3 @@
+# Python calls these for names that aren't there, but doesn't list them.
+sorrel._native.Element.__getattr__
+sorrel._native.Expr.__getattr__

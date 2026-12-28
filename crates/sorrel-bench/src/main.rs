@@ -4,6 +4,7 @@
 //! code is 3 when Sorrel can't answer the question.
 #![forbid(unsafe_code)]
 
+mod expressions;
 mod factors;
 mod fields;
 mod lattices;
@@ -12,6 +13,7 @@ mod numbers;
 mod polynomials;
 mod question;
 mod run;
+mod several;
 
 use question::Question;
 use run::Run;
@@ -49,6 +51,8 @@ fn main() -> ExitCode {
         fields::answer,
         polynomials::answer,
         matrices::answer,
+        expressions::answer,
+        several::answer,
         lattices::answer,
         factors::answer,
     ];

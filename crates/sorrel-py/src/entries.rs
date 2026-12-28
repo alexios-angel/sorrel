@@ -2,13 +2,13 @@
 
 use crate::arrays;
 use crate::convert::{Convert, common, convert_matrix, is_same, with_quotients};
-use crate::element::{PyElement, with_value};
+use crate::element::{PyElement, read_value};
 use crate::errors::Failure;
 use crate::matrix::PyMatrix;
 use crate::operators::ring_of;
 use crate::ring::elements;
 use crate::rings::{AnyMatrix, AnyRing, Listed, MatrixOver, Value, each};
-use pyo3::exceptions::{PyIndexError, PyTypeError};
+use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PySlice};
 use sorrel_matrix::Matrix;
@@ -76,11 +76,7 @@ fn is_row(row: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 /// The values in a list of numbers.
 fn values(list: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
-    let read = |object: Bound<'_, PyAny>| {
-        let value = with_value(&object, |value| Ok(value.clone()))?;
-        value.ok_or_else(|| PyTypeError::new_err(format!("{object} is not a number")))
-    };
-    list.try_iter()?.map(|object| read(object?)).collect()
+    list.try_iter()?.map(|object| read_value(&object?)).collect()
 }
 
 /// A matrix with this many rows and columns from the list of all its entries, row by row.

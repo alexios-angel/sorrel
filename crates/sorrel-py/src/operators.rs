@@ -2,10 +2,11 @@
 
 use crate::convert::{Convert, common, convert, with_quotients};
 use crate::errors::Failure;
-use crate::rings::{AnyRing, Element, Listed, Value, each, each_poly};
+use crate::rings::{AnyRing, Element, Listed, Value, each, each_poly, each_several};
 use crate::work::run_if_long;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use sorrel_base::Error;
 use sorrel_int::Integer;
 use sorrel_poly::PolyDivisor;
 use sorrel_ring::{QQ, Ring, ZZ};
@@ -47,7 +48,8 @@ pub fn move_together(a: &Value, b: &Value) -> PyResult<[Value; 2]> {
 
 /// `a + b` and the like. A quotient of integers is a fraction.
 pub fn operate(py: Python<'_>, operation: Operation, a: &Value, b: &Value) -> PyResult<Value> {
-    let is_whole = matches!(a, Value::Integers(_) | Value::IntegerPolys(_));
+    let is_whole =
+        matches!(a, Value::Integers(_) | Value::IntegerPolys(_) | Value::IntegerSeveral(_));
     if !(is_whole && operation == Operation::Divide) {
         let answer = each!(Value, a, a => {
             from_same_ring(a, b).map(|b| apply(py, operation, a, b))
@@ -140,7 +142,10 @@ pub fn power_modulo(py: Python<'_>, a: &Value, exponent: &Integer, m: &Value) ->
             PolyDivisor::new(&a.ring, m, 2 * m.len(), limits)?.power(&a.ring, &a.value, exponent, limits)
         })?;
         Ok(a.with(value))
-    }, Err(PyTypeError::new_err("a power modulo something needs integers or polynomials")))
+    }, each_several!(Value, &a, a => {
+        let ring = a.ring.code();
+        Err(Failure(Error::unsupported(format!("powers modulo a polynomial in {ring}"))).into())
+    }, Err(PyTypeError::new_err("a power modulo something needs integers or polynomials"))))
 }
 
 /// Quotient and remainder. For integers and fractions the quotient is rounded down, as Python does it.
@@ -180,5 +185,11 @@ fn div_rem_polys(py: Python<'_>, a: &Value, b: &Value) -> PyResult<[Value; 2]> {
         let (quotient, rest) =
             run_if_long(py, is_long, |limits| a.ring.div_rem_by_unit(&a.value, b, limits))?;
         Ok([a.with(quotient), a.with(rest)])
-    }, Err(refuse()))
+    }, each_several!(Value, a, a => {
+        let b = from_same_ring(a, b).ok_or_else(refuse)?;
+        let is_long = a.value.len().saturating_mul(b.len()) > LONG;
+        let (quotient, rest) =
+            run_if_long(py, is_long, |limits| a.ring.div_rem(&a.value, b, limits))?;
+        Ok([a.with(quotient), a.with(rest)])
+    }, Err(refuse())))
 }

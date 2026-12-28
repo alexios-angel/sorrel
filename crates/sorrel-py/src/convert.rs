@@ -5,19 +5,27 @@
 //! | integers | every ring | by itself |
 //! | GF(p) | GF(p^k) | by itself |
 //! | any ring R | R\[x\] | by itself |
-//! | R\[x\] | S\[x\] | as R gets to S |
+//! | R\[x\] | S\[x\], S\[x, y\] | as R gets to S |
+//! | R\[x, z\] | S\[x, y, z\], if it has the same order of terms | as R gets to S |
+//! | integers, fractions | expressions | by itself |
 //! | fractions | rings in which the denominator has an inverse | on request |
 //! | integers mod n | rings in which n is 0, and the integers | on request |
 //! | R\[x\], if the polynomial is a constant | R | on request |
+//! | R\[x, y\] | rings that have all variables of the polynomial | on request |
 //! | polynomials over GF(p) | GF(p^k) | on request |
 //!
 //! "By itself" means that a sum of both is in the second ring. "On request" means that somebody has to
 //! write the ring and the number in brackets.
 
-use crate::rings::{AnyMatrix, AnyRing, Element, Listed, MatrixOver, Value, each, each_poly};
-use sorrel_base::{Error, Result};
+use crate::rings::{
+    AnyMatrix, AnyRing, Element, Listed, MatrixOver, Value, Variables, each, each_poly,
+    each_several,
+};
+use sorrel_base::{Error, Limits, Result};
+use sorrel_expr::Expr;
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::{Fraction, Integer};
+use sorrel_mpoly::{MPoly, MPolyRing, Multivariate, Order};
 use sorrel_poly::{Coefficients, Poly, PolyRing};
 use sorrel_ring::{
     Field, Integers, LongPrimeField, LongResiduesModN, PrimeField, QQ, Rationals, ResiduesModN,
@@ -44,6 +52,70 @@ fn goes_by_itself(from: &Kind, to: &Kind) -> bool {
         (Kind::Integers, _) => true,
         (Kind::Prime(p), Kind::Extension(q)) => p == q,
         _ => false,
+    }
+}
+
+impl Variables {
+    /// The names as Python writes them, with commas between them.
+    fn names(&self) -> String {
+        let names: &[String] = match self {
+            Variables::None => &[],
+            Variables::One(x) => std::slice::from_ref(x),
+            Variables::Several(names, _) => names,
+        };
+        let names: Vec<String> = names.iter().map(|name| format!("{name:?}")).collect();
+        // A single name with a comma makes a ring in several variables, too.
+        let is_single = names.len() == 1 && matches!(self, Variables::Several(..));
+        names.join(", ") + if is_single { "," } else { "" }
+    }
+
+    /// The polynomials in these variables over a ring, as Python code.
+    pub fn code(&self, base: &str) -> String {
+        match self {
+            Variables::None => base.into(),
+            Variables::Several(_, order) if *order != Order::Lex => {
+                format!("{base}.poly_ring({}, order={:?})", self.names(), order_name(*order))
+            }
+            _ => format!("{base}[{}]", self.names()),
+        }
+    }
+
+    /// Whether every polynomial in these variables is one in the others, with its terms in the same order.
+    fn are_in(&self, others: &Variables) -> bool {
+        match (self, others) {
+            (Variables::None, _) => true,
+            (Variables::Several(own, order), Variables::Several(names, other)) => {
+                let mut names = names.iter();
+                order == other && own.iter().all(|x| names.any(|name| name == x))
+            }
+            (Variables::One(x), Variables::Several(names, _)) => names.contains(x),
+            _ => self == others,
+        }
+    }
+
+    /// All these variables and others, those of the second list last.
+    pub fn and(&self, others: &Variables) -> Variables {
+        let (mut names, mut order) = (Vec::new(), None);
+        for variables in [self, others] {
+            match variables {
+                Variables::None => {}
+                Variables::One(x) => names.push(x.clone()),
+                Variables::Several(more, own) => {
+                    names.extend(more.iter().cloned());
+                    order = order.or(Some(*own));
+                }
+            }
+        }
+        Variables::Several(names, order.unwrap_or(Order::Lex))
+    }
+}
+
+/// The name that SymPy has for an order.
+pub fn order_name(order: Order) -> &'static str {
+    match order {
+        Order::Lex => "lex",
+        Order::Grlex => "grlex",
+        Order::Grevlex => "grevlex",
     }
 }
 
@@ -296,8 +368,8 @@ where
 
 /// The same questions for every ring on the list.
 pub trait Convert: Listed {
-    /// The ring of numbers, and the variable if there is one.
-    fn parts(&self) -> (AnyRing, Kind, Option<&str>);
+    /// The ring of numbers, and the variables.
+    fn parts(&self) -> (AnyRing, Kind, Variables);
     /// The ring as Python code.
     fn code(&self) -> String;
     /// An element as Python code that gives the same element.
@@ -313,15 +385,15 @@ pub trait Convert: Listed {
     fn lift(&self, a: &Self::Element) -> Result<Value>;
     /// The element of this ring that another value stands for.
     fn take(&self, value: &Value) -> Result<Self::Element>;
-    /// The variable as an element, if there is one.
-    fn variable_element(&self) -> Option<Self::Element>;
+    /// The variables as elements.
+    fn generators(&self) -> Vec<Self::Element>;
 }
 
 macro_rules! convert_numbers {
     ($($ring:ty),*) => {$(
         impl Convert for $ring {
-            fn parts(&self) -> (AnyRing, Kind, Option<&str>) {
-                (Self::any(Arc::new(self.clone())), self.kind(), None)
+            fn parts(&self) -> (AnyRing, Kind, Variables) {
+                (Self::any(Arc::new(self.clone())), self.kind(), Variables::None)
             }
             fn code(&self) -> String {
                 self.name()
@@ -350,8 +422,8 @@ macro_rules! convert_numbers {
                 }
                 self.accept(&each!(Value, value, x => x.ring.number(&x.value))?)
             }
-            fn variable_element(&self) -> Option<Self::Element> {
-                self.variable_itself()
+            fn generators(&self) -> Vec<Self::Element> {
+                self.variable_itself().into_iter().collect()
             }
         }
     )*};
@@ -372,24 +444,15 @@ impl<R: Numbers + Convert> Convert for PolyRing<R>
 where
     PolyRing<R>: Listed<Element = Poly<R>>,
 {
-    fn parts(&self) -> (AnyRing, Kind, Option<&str>) {
-        (R::any(Arc::new(self.base().clone())), self.base().kind(), Some(self.variable()))
+    fn parts(&self) -> (AnyRing, Kind, Variables) {
+        let variables = Variables::One(self.variable().to_owned());
+        (R::any(Arc::new(self.base().clone())), self.base().kind(), variables)
     }
     fn code(&self) -> String {
-        format!("{}[{:?}]", self.base().name(), self.variable())
+        self.parts().2.code(&self.base().name())
     }
     fn show_element(&self, a: &Poly<R>) -> String {
-        let text = self.text(a);
-        // A fraction as the constant term is the last word, and 1/2 is a rounded number for Python.
-        let place = text.rfind(' ').map_or(0, |place| place + 1);
-        let (start, last) = text.split_at(place);
-        let (sign, size) = last.split_at(usize::from(last.starts_with('-')));
-        match size.split_once('/') {
-            Some((above, below)) if above.bytes().all(|x| x.is_ascii_digit()) => {
-                format!("{start}{sign}QQ({above}, {below})")
-            }
-            _ => text,
-        }
+        with_exact_constant(self.text(a))
     }
     fn number(&self, a: &Poly<R>) -> Result<Plain> {
         give_constant(self, a)
@@ -411,16 +474,114 @@ where
         let base = self.base();
         each_poly!(Value, value, f => {
             if f.value.len() > 1 && f.ring.variable() != self.variable() {
-                let why = format!("{} has no place in {}", f.ring.text(&f.value), self.code());
-                return Err(Error::invalid(why));
+                return Err(no_place(f.ring.text(&f.value), self.code()));
             }
             let numbers = f.ring.numbers(&f.value)?;
             let coefficients = numbers.iter().map(|c| base.accept(c));
             Ok(self.trim(coefficients.collect::<Result<_>>()?))
-        }, Ok(self.constant(base.take(value)?)))
+        }, each_several!(Value, value, f => {
+            let place = f.ring.variables().iter().position(|x| x == self.variable());
+            let mut terms = Vec::new();
+            for (exponents, c) in f.ring.terms(&f.value) {
+                let e = place.map_or(0, |place| exponents[place]);
+                if exponents.iter().sum::<u64>() != e {
+                    return Err(no_place(f.ring.text(&f.value), self.code()));
+                }
+                terms.push((e, base.accept(&f.ring.base().give(c)?)?));
+            }
+            from_sparse(self, terms)
+        }, Ok(self.constant(base.take(value)?))))
     }
-    fn variable_element(&self) -> Option<Poly<R>> {
-        Some(self.generator())
+    fn generators(&self) -> Vec<Poly<R>> {
+        vec![self.generator()]
+    }
+}
+
+/// The error for a polynomial with a variable that a ring doesn't have.
+fn no_place(f: String, ring: String) -> Error {
+    Error::invalid(format!("{f} has no place in {ring}"))
+}
+
+/// The polynomial with these exponents and coefficients.
+fn from_sparse<R: Ring>(ring: &PolyRing<R>, terms: Vec<(u64, R::Element)>) -> Result<Poly<R>> {
+    let length = terms.iter().map(|(e, _)| e + 1).max().unwrap_or(0);
+    let length = usize::try_from(length).unwrap_or(usize::MAX);
+    let _room = Limits::none().room(length.saturating_mul(size_of::<R::Element>()))?;
+    let mut list = vec![ring.base().zero(); length];
+    terms.into_iter().for_each(|(e, c)| list[e as usize] = c);
+    Ok(list)
+}
+
+/// The text of a polynomial as Python code. A fraction as the constant term is the last word, and 1/2 is a
+/// rounded number for Python.
+fn with_exact_constant(text: String) -> String {
+    let place = text.rfind(' ').map_or(0, |place| place + 1);
+    let (start, last) = text.split_at(place);
+    let (sign, size) = last.split_at(usize::from(last.starts_with('-')));
+    match size.split_once('/') {
+        Some((above, below)) if above.bytes().all(|x| x.is_ascii_digit()) => {
+            format!("{start}{sign}QQ({above}, {below})")
+        }
+        _ => text,
+    }
+}
+
+impl<R: Numbers + Convert + Multivariate> Convert for MPolyRing<R>
+where
+    MPolyRing<R>: Listed<Element = MPoly<R::Element>>,
+{
+    fn parts(&self) -> (AnyRing, Kind, Variables) {
+        let variables = Variables::Several(self.variables().to_vec(), self.order());
+        (R::any(Arc::new(self.base().clone())), self.base().kind(), variables)
+    }
+    fn code(&self) -> String {
+        self.parts().2.code(&self.base().name())
+    }
+    fn show_element(&self, a: &MPoly<R::Element>) -> String {
+        with_exact_constant(self.text(a))
+    }
+    fn number(&self, a: &MPoly<R::Element>) -> Result<Plain> {
+        match (self.total_degree(a), a.coefficients()) {
+            (Some(0), [c]) => self.base().give(c),
+            (None, _) => Ok(Plain::Integer(Integer::ZERO)),
+            _ => Err(Error::invalid(format!("{} is not a constant", self.text(a)))),
+        }
+    }
+    fn numbers(&self, a: &MPoly<R::Element>) -> Result<Vec<Plain>> {
+        let why = format!("{} has several variables, and no list of coefficients", self.text(a));
+        Err(Error::invalid(why))
+    }
+    fn words(&self, a: &MPoly<R::Element>) -> usize {
+        a.coefficients().iter().map(|c| 1 + self.base().length(c)).sum()
+    }
+    fn lift(&self, _: &MPoly<R::Element>) -> Result<Value> {
+        let way = self.parts().2.code("ZZ");
+        Err(Error::unsupported(format!("lifting a polynomial. Write {way}(f) instead")))
+    }
+    fn take(&self, value: &Value) -> Result<MPoly<R::Element>> {
+        if let Some(own) = Self::find(value).filter(|own| *own.ring == *self) {
+            return Ok(own.value.clone());
+        }
+        let base = self.base();
+        each_several!(Value, value, f => {
+            let number = |c: &_| base.accept(&f.ring.base().give(c)?);
+            self.convert(&f.ring, &f.value, number)
+        }, each_poly!(Value, value, f => {
+            let place = self.variables().iter().position(|x| x == f.ring.variable());
+            if place.is_none() && f.value.len() > 1 {
+                return Err(no_place(f.ring.text(&f.value), self.code()));
+            }
+            let term = |(e, c): (usize, &Plain)| {
+                let mut exponents = vec![0; self.variables().len()];
+                place.into_iter().for_each(|place| exponents[place] = e as u64);
+                Ok((exponents, base.accept(c)?))
+            };
+            let numbers = f.ring.numbers(&f.value)?;
+            self.from_terms(numbers.iter().enumerate().map(term).collect::<Result<Vec<_>>>()?)
+        }, Ok(self.constant(base.take(value)?))))
+    }
+    fn generators(&self) -> Vec<MPoly<R::Element>> {
+        (0..self.variables().len()).filter_map(|i| self.generator(i).ok()).collect()
     }
 }
 
@@ -438,9 +599,9 @@ fn same_ring<R: Listed>(a: &Arc<R>, b: &AnyRing) -> bool {
 
 /// The smallest ring that both of these get to by themselves.
 pub fn common(a: &AnyRing, b: &AnyRing) -> Result<AnyRing> {
-    let no_ring = || {
+    let no_ring = |way: String| {
         let [a, b] = [a, b].map(|ring| each!(AnyRing, ring, ring => ring.code()));
-        Error::invalid(format!("{a} and {b} have no common ring. Move one of the values with R(x)"))
+        Error::invalid(format!("{a} and {b} have no common ring. {way}"))
     };
     let (base, kind, x) = each!(AnyRing, a, a => a.parts());
     let (other, other_kind, y) = each!(AnyRing, b, b => b.parts());
@@ -449,24 +610,35 @@ pub fn common(a: &AnyRing, b: &AnyRing) -> Result<AnyRing> {
     } else if goes_by_itself(&kind, &other_kind) {
         other
     } else {
-        return Err(no_ring());
+        return Err(no_ring("Move one of the values with R(x)".into()));
     };
-    match (x, y) {
-        (None, None) => Ok(numbers),
-        (Some(x), Some(y)) if x != y => {
-            Err(Error::unsupported(format!("polynomials in both {x} and {y}")))
-        }
-        (Some(x), _) | (_, Some(x)) => each!(AnyRing, &numbers, ring => ring.polynomials(x)),
+    let variables = if x.are_in(&y) { &y } else { &x };
+    if !y.are_in(variables) {
+        return Err(no_ring("Move both values with R(x) to one that has all variables".into()));
     }
+    each!(AnyRing, &numbers, ring => ring.polynomials(variables))
 }
 
 /// The ring with the quotients: fractions in place of integers.
 pub fn with_quotients(ring: &AnyRing) -> Result<AnyRing> {
-    let (_, kind, variable) = each!(AnyRing, ring, ring => ring.parts());
-    match variable {
-        _ if kind != Kind::Integers => Ok(ring.clone()),
-        Some(variable) => QQ.polynomials(variable),
-        None => Ok(Rationals::any(Arc::new(QQ))),
+    let (_, kind, variables) = each!(AnyRing, ring, ring => ring.parts());
+    if kind == Kind::Integers { QQ.polynomials(&variables) } else { Ok(ring.clone()) }
+}
+
+/// The polynomials in one more variable, which comes first.
+pub fn with_variable(ring: &AnyRing, name: &str) -> Result<AnyRing> {
+    let (base, _, others) = each!(AnyRing, ring, ring => ring.parts());
+    let one = Variables::One(name.to_owned());
+    let variables = if others == Variables::None { one } else { one.and(&others) };
+    each!(AnyRing, &base, base => base.polynomials(&variables))
+}
+
+/// A number as an expression. The elements of other rings are none by themselves.
+pub fn to_expression(value: &Value) -> Option<Expr> {
+    match value {
+        Value::Integers(n) => Some(Expr::integer(n.value.clone())),
+        Value::Rationals(x) => Some(Expr::number(x.value.clone())),
+        _ => None,
     }
 }
 

@@ -7,6 +7,6 @@ cargo test --locked --workspace --quiet
 uv run --locked ruff format --check
 uv run --locked ruff check
 uv run --locked ty check
-uv run --locked stubtest sorrel._native
+uv run --locked stubtest --allowlist tests/stubtest.txt sorrel._native
 uv run --locked tools/kernels.py --check
 uv run --locked pytest -q

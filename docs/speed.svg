@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 500" role="img"
+     aria-labelledby="title">
+  <title id="title">How long each benchmark takes in Sorrel, compared with FLINT</title>
+  <!-- Written by tools/speed_chart.py. -->
+  <style>
+    text { font: 15px ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #a9b8a4 }
+    .title { font-size: 22px; font-weight: 600; fill: #e8eddc }
+    .area { fill: #e8eddc }
+    .name { font-size: 14px }
+    .grid { stroke: #2c3d31 }
+    .mark { stroke: #a9b8a4; stroke-width: 1.5; stroke-dasharray: 6 4 }
+    circle { fill: #f4683f; stroke: #131f18; stroke-width: 2 }
+  </style>
+  <rect width="1080" height="500" rx="18" fill="#131f18"/>
+  <text class="title" x="32" y="44" text-anchor="start">How long Sorrel takes, compared with FLINT</text>
+  <text class="quiet" x="32" y="70" text-anchor="start">Each dot is one benchmark on one thread. Further left is faster.</text>
+  <text class="quiet" x="1048" y="114" text-anchor="end">at most twice as long</text>
+  <text class="quiet" x="635.8" y="114" text-anchor="end">as fast</text>
+  <text class="quiet" x="705.3" y="114" text-anchor="start">twice as long</text>
+  <path class="grid" d="M288.5 128V452"/>
+  <text class="quiet" x="288.5" y="476" text-anchor="middle">1/100</text>
+  <path class="grid" d="M466.2 128V452"/>
+  <text class="quiet" x="466.2" y="476" text-anchor="middle">1/10</text>
+  <path class="grid" d="M643.8 128V452"/>
+  <text class="quiet" x="643.8" y="476" text-anchor="middle">1</text>
+  <path class="grid" d="M821.5 128V452"/>
+  <text class="quiet" x="821.5" y="476" text-anchor="middle">10 times as long</text>
+  <path class="mark" d="M643.8 102V452"/>
+  <path class="mark" d="M697.3 102V452"/>
+  <text class="area" x="32" y="151" text-anchor="start">Integers</text>
+  <circle cx="575.0" cy="146" r="6"/>
+  <circle cx="576.9" cy="136" r="6"/>
+  <circle cx="603.1" cy="146" r="6"/>
+  <circle cx="604.4" cy="136" r="6"/>
+  <circle cx="632.2" cy="146" r="6"/>
+  <circle cx="647.6" cy="146" r="6"/>
+  <circle cx="656.6" cy="136" r="6"/>
+  <circle cx="666.4" cy="146" r="6"/>
+  <circle cx="669.2" cy="136" r="6"/>
+  <circle cx="670.4" cy="156" r="6"/>
+  <circle cx="672.5" cy="146" r="6"/>
+  <circle cx="674.6" cy="146" r="6"/>
+  <circle cx="684.3" cy="136" r="6"/>
+  <circle cx="685.7" cy="146" r="6"/>
+  <circle cx="686.1" cy="156" r="6"/>
+  <circle cx="686.6" cy="146" r="6"/>
+  <circle cx="687.0" cy="146" r="6"/>
+  <circle cx="705.4" cy="146" r="6"/>
+  <circle cx="708.4" cy="136" r="6"/>
+  <circle cx="708.8" cy="156" r="6"/>
+  <circle cx="709.8" cy="146" r="6"/>
+  <circle cx="715.2" cy="146" r="6"/>
+  <circle cx="723.6" cy="136" r="6"/>
+  <circle cx="723.6" cy="156" r="6"/>
+  <circle cx="765.2" cy="146" r="6"/>
+  <circle cx="801.0" cy="146" r="6"/>
+  <circle cx="826.7" cy="146" r="6"/>
+  <text class="name" x="838.7" y="151" text-anchor="start">to decimal text</text>
+  <text class="area" x="1048" y="151" text-anchor="end">17 of 27</text>
+  <text class="area" x="32" y="187" text-anchor="start">Fractions</text>
+  <circle cx="655.3" cy="182" r="6"/>
+  <circle cx="689.6" cy="182" r="6"/>
+  <circle cx="733.6" cy="182" r="6"/>
+  <text class="area" x="1048" y="187" text-anchor="end">2 of 3</text>
+  <text class="area" x="32" y="223" text-anchor="start">Integers mod n</text>
+  <circle cx="611.8" cy="218" r="6"/>
+  <circle cx="667.0" cy="218" r="6"/>
+  <circle cx="671.4" cy="208" r="6"/>
+  <circle cx="693.0" cy="218" r="6"/>
+  <circle cx="701.5" cy="208" r="6"/>
+  <text class="area" x="1048" y="223" text-anchor="end">4 of 5</text>
+  <text class="area" x="32" y="259" text-anchor="start">GF(p^k)</text>
+  <circle cx="473.5" cy="254" r="6"/>
+  <text class="name" x="461.5" y="259" text-anchor="end">products in GF(2^8)</text>
+  <circle cx="473.5" cy="244" r="6"/>
+  <circle cx="601.8" cy="254" r="6"/>
+  <circle cx="605.7" cy="244" r="6"/>
+  <circle cx="662.3" cy="254" r="6"/>
+  <circle cx="680.1" cy="254" r="6"/>
+  <text class="area" x="1048" y="259" text-anchor="end">6 of 6</text>
+  <text class="area" x="32" y="295" text-anchor="start">Polynomials mod p</text>
+  <circle cx="652.6" cy="290" r="6"/>
+  <circle cx="661.1" cy="280" r="6"/>
+  <circle cx="680.6" cy="290" r="6"/>
+  <circle cx="682.9" cy="280" r="6"/>
+  <circle cx="686.1" cy="300" r="6"/>
+  <circle cx="690.5" cy="290" r="6"/>
+  <circle cx="702.9" cy="290" r="6"/>
+  <circle cx="704.3" cy="280" r="6"/>
+  <circle cx="704.7" cy="300" r="6"/>
+  <circle cx="715.8" cy="290" r="6"/>
+  <circle cx="727.1" cy="290" r="6"/>
+  <text class="area" x="1048" y="295" text-anchor="end">6 of 11</text>
+  <text class="area" x="32" y="331" text-anchor="start">Polynomials over ZZ, QQ</text>
+  <circle cx="649.8" cy="326" r="6"/>
+  <circle cx="681.5" cy="326" r="6"/>
+  <circle cx="698.5" cy="326" r="6"/>
+  <circle cx="701.5" cy="316" r="6"/>
+  <circle cx="723.0" cy="326" r="6"/>
+  <circle cx="797.7" cy="326" r="6"/>
+  <text class="name" x="809.7" y="331" text-anchor="start">with fractions</text>
+  <text class="area" x="1048" y="331" text-anchor="end">2 of 6</text>
+  <text class="area" x="32" y="367" text-anchor="start">Matrices mod p</text>
+  <circle cx="342.0" cy="362" r="6"/>
+  <text class="name" x="354.0" y="367" text-anchor="start">modulo 2</text>
+  <circle cx="642.3" cy="362" r="6"/>
+  <circle cx="643.1" cy="352" r="6"/>
+  <circle cx="648.3" cy="372" r="6"/>
+  <circle cx="651.2" cy="362" r="6"/>
+  <circle cx="664.1" cy="362" r="6"/>
+  <circle cx="665.3" cy="352" r="6"/>
+  <circle cx="669.2" cy="372" r="6"/>
+  <text class="area" x="1048" y="367" text-anchor="end">8 of 8</text>
+  <text class="area" x="32" y="403" text-anchor="start">Matrices over ZZ, QQ</text>
+  <circle cx="643.8" cy="398" r="6"/>
+  <circle cx="646.1" cy="388" r="6"/>
+  <circle cx="648.3" cy="408" r="6"/>
+  <circle cx="662.9" cy="398" r="6"/>
+  <circle cx="665.8" cy="388" r="6"/>
+  <circle cx="708.4" cy="398" r="6"/>
+  <text class="area" x="1048" y="403" text-anchor="end">5 of 6</text>
+  <text class="area" x="32" y="439" text-anchor="start">Calls from Python</text>
+  <circle cx="288.5" cy="434" r="6"/>
+  <circle cx="373.3" cy="434" r="6"/>
+  <text class="name" x="385.3" y="439" text-anchor="start">NumPy arrays</text>
+  <circle cx="542.8" cy="434" r="6"/>
+  <circle cx="651.9" cy="434" r="6"/>
+  <circle cx="672.0" cy="434" r="6"/>
+  <circle cx="680.1" cy="424" r="6"/>
+  <circle cx="686.6" cy="434" r="6"/>
+  <circle cx="688.8" cy="444" r="6"/>
+  <circle cx="690.5" cy="424" r="6"/>
+  <circle cx="691.3" cy="434" r="6"/>
+  <circle cx="723.8" cy="434" r="6"/>
+  <circle cx="725.2" cy="424" r="6"/>
+  <text class="area" x="1048" y="439" text-anchor="end">10 of 12</text>
+</svg>

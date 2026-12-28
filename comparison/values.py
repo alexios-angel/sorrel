@@ -1,7 +1,8 @@
 """Random rings, numbers, polynomials and matrices, as plain data that every system can read.
 
 A number is an int, a Fraction, or in a field with p^k numbers the tuple of its coefficients. A
-polynomial is the tuple of its coefficients, lowest first. A matrix is a tuple of rows.
+polynomial is the tuple of its coefficients, lowest first, and one in several variables the tuple of
+its terms, each with all exponents and a coefficient. A matrix is a tuple of rows.
 """
 
 import math
@@ -22,6 +23,9 @@ class Ring(NamedTuple):
     # For fields with p^k numbers, the polynomial that makes them.
     polynomial: tuple[int, ...] = ()
     is_polynomials: bool = False
+    # For polynomials in several variables: how many there are, and the order of the terms.
+    variables: int = 0
+    order: str = "lex"
 
 
 class Dice(random.Random):
@@ -76,6 +80,9 @@ class Dice(random.Random):
             return Ring(kind)
         if kind.endswith("[x]"):
             return self.ring(kind[:-3])._replace(is_polynomials=True)
+        if kind.endswith("[..]"):
+            order = self.choice(("lex", "grlex", "grevlex"))
+            return self.ring(kind[:-4])._replace(variables=self.randint(1, 5), order=order)
         size = self.choice((self.randint(2, 16), self.randint(17, 32), self.randint(33, 64),
                             self.randint(65, 600)))  # fmt: skip
         if kind == "Zmod":
@@ -112,6 +119,14 @@ class Dice(random.Random):
         return trimmed(tuple(
             self.number(ring, bits) if self.random() < chance else zero for _ in range(length)
         ))  # fmt: skip
+
+    def terms(self, ring: Ring, count: int, highest: int, bits: int) -> tuple[Value, ...]:
+        """A polynomial in several variables with at most so many terms and such exponents."""
+        most = [self.bits(highest) for _ in range(ring.variables)]
+        terms = {
+            tuple(self.randint(0, e) for e in most): self.number(ring, bits) for _ in range(count)
+        }
+        return tuple((exponents, c) for exponents, c in terms.items() if c not in (0, ()))
 
     def matrix(self, ring: Ring, rows: int, columns: int, bits: int) -> tuple[Value, ...]:
         """A matrix, sometimes with many zeros."""

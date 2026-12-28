@@ -3,6 +3,7 @@
 use sorrel_base::{Error, Result};
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_matrix::{Entries, Matrices, Matrix};
+use sorrel_mpoly::{MPolyRing, Order};
 use sorrel_poly::PolyRing;
 use sorrel_ring::{
     Integers, LongPrimeField, LongResiduesModN, PrimeField, Rationals, ResiduesModN, Ring,
@@ -47,6 +48,16 @@ impl<R: Listed> MatrixOver<R> {
     }
 }
 
+/// The variables of a ring.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Variables {
+    None,
+    /// A single one. A polynomial is the list of its coefficients.
+    One(String),
+    /// Any number of them. A polynomial is the list of its terms in this order.
+    Several(Vec<String>, Order),
+}
+
 /// A ring on the list. Python holds rings, elements and matrices of all kinds as one type each. This is
 /// the way from the type of one ring to these and back.
 pub trait Listed: Entries {
@@ -55,46 +66,74 @@ pub trait Listed: Entries {
     fn find(value: &Value) -> Option<&Element<Self>>;
     fn keep_matrix(matrix: MatrixOver<Self>) -> AnyMatrix;
     fn find_matrix(matrix: &AnyMatrix) -> Option<&MatrixOver<Self>>;
-    /// The polynomials in one variable over this ring.
-    fn polynomials(&self, variable: &str) -> Result<AnyRing>;
+    /// The polynomials in these variables over this ring, or the ring itself if there are none.
+    fn polynomials(&self, variables: &Variables) -> Result<AnyRing>;
 }
 
 macro_rules! rings {
-    ($($name:ident $polys:ident: $ring:ty,)*) => {
+    ($($name:ident $polys:ident $several:ident: $ring:ty,)*) => {
         /// One of the rings on the list.
         #[derive(Clone, Debug)]
         pub enum AnyRing {
-            $($name(Arc<$ring>), $polys(Arc<PolyRing<$ring>>),)*
+            $(
+                $name(Arc<$ring>),
+                $polys(Arc<PolyRing<$ring>>),
+                $several(Arc<MPolyRing<$ring>>),
+            )*
         }
 
         /// An element of one of these rings.
         #[derive(Clone, Debug)]
         pub enum Value {
-            $($name(Element<$ring>), $polys(Element<PolyRing<$ring>>),)*
+            $(
+                $name(Element<$ring>),
+                $polys(Element<PolyRing<$ring>>),
+                $several(Element<MPolyRing<$ring>>),
+            )*
         }
 
         /// A matrix over one of these rings.
         #[derive(Clone, Debug)]
         pub enum AnyMatrix {
-            $($name(MatrixOver<$ring>), $polys(MatrixOver<PolyRing<$ring>>),)*
+            $(
+                $name(MatrixOver<$ring>),
+                $polys(MatrixOver<PolyRing<$ring>>),
+                $several(MatrixOver<MPolyRing<$ring>>),
+            )*
         }
 
         $(
             impl Listed for $ring {
                 listed!($name);
-                fn polynomials(&self, variable: &str) -> Result<AnyRing> {
-                    Ok(AnyRing::$polys(Arc::new(PolyRing::new(self.clone(), variable))))
+                fn polynomials(&self, variables: &Variables) -> Result<AnyRing> {
+                    let base = self.clone();
+                    Ok(match variables {
+                        Variables::None => Self::any(Arc::new(base)),
+                        Variables::One(x) => AnyRing::$polys(Arc::new(PolyRing::new(base, x))),
+                        Variables::Several(names, order) => {
+                            AnyRing::$several(Arc::new(MPolyRing::new(base, names, *order)?))
+                        }
+                    })
                 }
             }
             impl Listed for PolyRing<$ring> {
                 listed!($polys);
-                fn polynomials(&self, variable: &str) -> Result<AnyRing> {
-                    let both = format!("polynomials in both {} and {variable}", self.variable());
-                    Err(Error::unsupported(both))
+                fn polynomials(&self, _: &Variables) -> Result<AnyRing> {
+                    Err(no_tower())
+                }
+            }
+            impl Listed for MPolyRing<$ring> {
+                listed!($several);
+                fn polynomials(&self, _: &Variables) -> Result<AnyRing> {
+                    Err(no_tower())
                 }
             }
         )*
     };
+}
+
+fn no_tower() -> Error {
+    Error::unsupported("polynomials over polynomials")
 }
 
 macro_rules! listed {
@@ -131,12 +170,14 @@ macro_rules! each {
             $crate::rings::$type::SmallField($x) => $body,
             $crate::rings::$type::ExtensionField($x) => $body,
             $crate::rings::$type::LongExtensionField($x) => $body,
-            other => $crate::rings::each_poly!($type, other, $x => $body, unreachable!()),
+            other => $crate::rings::each_poly!($type, other, $x => $body, {
+                $crate::rings::each_several!($type, other, $x => $body, unreachable!())
+            }),
         }
     };
 }
 
-/// The same for polynomials alone. Anything else gets the last argument.
+/// The same for polynomials in one variable alone. Anything else gets the last argument.
 macro_rules! each_poly {
     ($type:ident, $value:expr, $x:ident => $body:expr, $other:expr) => {
         match $value {
@@ -153,18 +194,36 @@ macro_rules! each_poly {
         }
     };
 }
-pub(crate) use {each, each_poly};
 
-// Each line has a ring of numbers and names for it and for its polynomials. A new ring also needs a line
-// in the two macros above, where the compiler asks for it.
+/// The same for polynomials in several variables alone.
+macro_rules! each_several {
+    ($type:ident, $value:expr, $x:ident => $body:expr, $other:expr) => {
+        match $value {
+            $crate::rings::$type::IntegerSeveral($x) => $body,
+            $crate::rings::$type::RationalSeveral($x) => $body,
+            $crate::rings::$type::ResidueSeveral($x) => $body,
+            $crate::rings::$type::LongResidueSeveral($x) => $body,
+            $crate::rings::$type::PrimeFieldSeveral($x) => $body,
+            $crate::rings::$type::LongPrimeFieldSeveral($x) => $body,
+            $crate::rings::$type::SmallFieldSeveral($x) => $body,
+            $crate::rings::$type::ExtensionFieldSeveral($x) => $body,
+            $crate::rings::$type::LongExtensionFieldSeveral($x) => $body,
+            _ => $other,
+        }
+    };
+}
+pub(crate) use {each, each_poly, each_several};
+
+// Each line has a ring of numbers and names for it, for its polynomials in one variable, and for those in
+// several. A new ring also needs a line in the three macros above, where the compiler asks for it.
 rings! {
-    Integers IntegerPolys: Integers,
-    Rationals RationalPolys: Rationals,
-    ResiduesModN ResiduePolys: ResiduesModN,
-    LongResiduesModN LongResiduePolys: LongResiduesModN,
-    PrimeField PrimeFieldPolys: PrimeField,
-    LongPrimeField LongPrimeFieldPolys: LongPrimeField,
-    SmallField SmallFieldPolys: SmallField,
-    ExtensionField ExtensionFieldPolys: ExtensionField<PrimeField>,
-    LongExtensionField LongExtensionFieldPolys: ExtensionField<LongPrimeField>,
+    Integers IntegerPolys IntegerSeveral: Integers,
+    Rationals RationalPolys RationalSeveral: Rationals,
+    ResiduesModN ResiduePolys ResidueSeveral: ResiduesModN,
+    LongResiduesModN LongResiduePolys LongResidueSeveral: LongResiduesModN,
+    PrimeField PrimeFieldPolys PrimeFieldSeveral: PrimeField,
+    LongPrimeField LongPrimeFieldPolys LongPrimeFieldSeveral: LongPrimeField,
+    SmallField SmallFieldPolys SmallFieldSeveral: SmallField,
+    ExtensionField ExtensionFieldPolys ExtensionFieldSeveral: ExtensionField<PrimeField>,
+    LongExtensionField LongExtensionFieldPolys LongExtensionFieldSeveral: ExtensionField<LongPrimeField>,
 }

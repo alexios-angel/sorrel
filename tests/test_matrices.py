@@ -99,14 +99,13 @@ def test_determinants_and_what_follows_from_them(ring, entry):
         assert a * a.adjugate() == unit * determinants
         assert a.trace() == sum(rows[i][i] for i in range(n))
         assert a**0 == unit and a**3 == a * a * a
-        if ring == QQ["x"]:
-            continue
         # A matrix is a root of its own characteristic polynomial.
-        f = a.charpoly()
-        assert f.degree() == n and f[0] == (-1) ** n * determinants
-        assert (
-            reduce(lambda total, c: total * a + c * unit, reversed(list(f)), 0 * unit) == 0 * unit
-        )
+        f = a.charpoly("t")
+        assert f.degree() == n
+        is_several = ring == QQ["x"]
+        f = [ring(f.coeff_wrt("t", i)) for i in range(n + 1)] if is_several else list(f)
+        assert f[0] == (-1) ** n * determinants
+        assert reduce(lambda total, c: total * a + c * unit, reversed(f), 0 * unit) == 0 * unit
 
 
 @each_kind
@@ -150,8 +149,8 @@ def test_what_has_no_answer():
             wrong()
     with pytest.raises(Unsupported, match="exponents above"):
         a**2**70
-    with pytest.raises(Unsupported, match="both"):
-        (a * X).charpoly("y")
+    with pytest.raises(ValueError, match="two variables x"):
+        (a * X).charpoly()
 
 
 def test_the_ring_is_the_smallest_one_with_all_entries():

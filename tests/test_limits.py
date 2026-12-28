@@ -6,7 +6,7 @@ import threading
 import time
 
 import pytest
-from sorrel import GF, QQ, ZZ, LimitReached, Matrix, Zmod
+from sorrel import GF, QQ, ZZ, LimitReached, Matrix, Zmod, symbols
 
 # Nobody waits longer than this for a call that has to stop.
 SOON = 1.0
@@ -37,6 +37,7 @@ def with_limits():
     # A matrix whose rank is one less than it could be, which takes more than one prime to prove.
     singular = square(ZZ, 400)[:, 1:] * square(ZZ, 400)[1:, :]
     c, d = (poly(ZZ, 600, 2000) * common for common in [poly(ZZ, 600, 2000)] * 2)
+    power = sum(symbols("x:7")) ** 60
     product = poly(ZZ, 300, 200) * poly(ZZ, 300, 200)
     return {
         "integer-gcd": lambda **limits: a.gcd(b, **limits),
@@ -68,6 +69,7 @@ def with_limits():
         "kernel-qq": lambda **limits: square(QQ, 300)[:-1, :].nullspace(**limits),
         "charpoly-zz": lambda **limits: square(ZZ, 150).charpoly(**limits),
         "adjugate-zmod": lambda **limits: square(Zmod(10**30), 90).adjugate(**limits),
+        "expand": lambda **limits: power.expand(**limits),
     }
 
 
