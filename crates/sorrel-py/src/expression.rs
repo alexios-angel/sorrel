@@ -665,17 +665,21 @@ impl PyExpr {
     ) -> Answer<'py> {
         self.operate(base, true, Expr::power)
     }
-    fn __mod__(&self, _other: &Bound<'_, PyAny>) -> PyResult<()> {
-        refuse("the remainder of an expression, which SymPy calls Mod")
+    fn __mod__<'py>(&self, other: &Bound<'py, PyAny>) -> Answer<'py> {
+        self.operate(other, false, |_, _, _| {
+            Err(Error::unsupported("the remainder of an expression, which SymPy calls Mod"))
+        })
     }
-    fn __rmod__(&self, _other: &Bound<'_, PyAny>) -> PyResult<()> {
-        refuse("the remainder of an expression, which SymPy calls Mod")
+    fn __rmod__<'py>(&self, other: &Bound<'py, PyAny>) -> Answer<'py> {
+        self.operate(other, true, |_, _, _| {
+            Err(Error::unsupported("the remainder of an expression, which SymPy calls Mod"))
+        })
     }
-    fn __floordiv__(&self, _other: &Bound<'_, PyAny>) -> PyResult<()> {
-        refuse("the function floor")
+    fn __floordiv__<'py>(&self, other: &Bound<'py, PyAny>) -> Answer<'py> {
+        self.operate(other, false, |_, _, _| Err(Error::unsupported("the function floor")))
     }
-    fn __rfloordiv__(&self, _other: &Bound<'_, PyAny>) -> PyResult<()> {
-        refuse("the function floor")
+    fn __rfloordiv__<'py>(&self, other: &Bound<'py, PyAny>) -> Answer<'py> {
+        self.operate(other, true, |_, _, _| Err(Error::unsupported("the function floor")))
     }
     fn __xor__(&self, _other: &Bound<'_, PyAny>) -> PyResult<()> {
         crate::element::no_exclusive_or()
