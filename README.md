@@ -416,6 +416,16 @@ benchmark is enough, see [How fast?](#how-fast-)
 | Calls from Python | `int`, `Fraction` and NumPy arrays go in and out; limits on time and memory; Ctrl-C | | correct |
 | Formulas | sums, products, powers and roots of symbols, `exp`; `expand`, `factor`, `cancel`, `collect`, `together`, derivatives, substitution; reading and writing them as SymPy does | `apart`, `Poly`, matrices of formulas, `sin` and other functions, solving, integrals | level, against SymEngine |
 
+There is no C in Sorrel, so it can run wherever Rust does. `./platforms` tries that:
+
+| Machine | How it is tested |
+|---|---|
+| Linux on x86-64, with AVX2 and without | all tests |
+| Windows on x86-64 | all tests |
+| Linux on 64-bit ARM, RISC-V and s390x | the tests in Rust, emulated |
+| Linux on 32-bit ARM and x86 | the tests in Rust, emulated or in 32-bit mode |
+| macOS, and Windows on ARM | it compiles, but nobody has run it there yet |
+
 ## Under the hood 🔬
 
 Sorrel is a row of small crates. Each one knows only those before it, and `base`, which has the errors
@@ -500,10 +510,10 @@ A wrong answer is the worst thing that Sorrel could give you. So its answers are
   3.6.0, PARI 2.17.2 or both. None differed. Formulas are compared with SymPy.
 - **Against itself.** Each ring has to obey its laws on random elements. Quotients are multiplied back,
   and solutions are put into their equations.
-- **Against sloppy tests.** `tests/break.py` makes 134 mistakes in the code on purpose, one after the
+- **Against sloppy tests.** `tests/break.py` makes 135 mistakes in the code on purpose, one after the
   other, and fails unless a test notices each one.
-- **On other machines.** `./platforms` runs the tests on other processors and on Windows. One of them stores
-  numbers the other way round.
+- **On other machines.** `./platforms` runs the tests on Windows and on six kinds of processors. One of them,
+  s390x, stores numbers the other way round.
 - **Against surprises.** There is `unsafe` code in a single file, which calls the driver of a GPU, and nowhere
   else. Input that makes no sense is an error and never a crash. Sorrel can't prove yet that a number above
   2⁶⁴ is prime, so `GF(p)` refuses such a p until you vouch for it with `check=False`.
