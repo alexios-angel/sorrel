@@ -198,7 +198,7 @@ impl<F: Coefficients + Field> EuclideanDomain for PolyRing<F> {
         b: &Self::Element,
         limits: &Limits,
     ) -> Result<[Self::Element; 3]> {
-        self.field_extended_gcd(a, b, limits)
+        self.base.extended_gcd_polys(a, b, limits)
     }
 }
 

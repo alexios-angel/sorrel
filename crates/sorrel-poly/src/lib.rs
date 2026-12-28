@@ -23,5 +23,5 @@ mod points;
 mod ring;
 
 pub use divide::PolyDivisor;
-pub use gcd::{Coefficients, field_gcd, field_resultant};
+pub use gcd::{Coefficients, field_extended_gcd, field_gcd, field_resultant};
 pub use ring::{Poly, PolyRing};

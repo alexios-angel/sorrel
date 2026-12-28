@@ -3,11 +3,13 @@
 //! divisors", Journal of the ACM 18, 1971).
 
 use crate::basic::{modulo, squares};
-use crate::gcd::{Coefficients, field_gcd, field_resultant};
+use crate::gcd::{Coefficients, field_extended_gcd, field_gcd, field_resultant};
 use crate::ring::PolyRing;
 use sorrel_base::{Error, Limits, Result};
 use sorrel_int::{Fraction, Integer};
-use sorrel_ring::{Integers, Rationals, Remainders, Ring, ZZ, common_denominator, word_primes};
+use sorrel_ring::{
+    Integers, PrimeField, Rationals, Remainders, Ring, ZZ, common_denominator, word_primes,
+};
 
 /// The error if there were no more primes, which can't happen: there are more than 10^17 of them.
 fn no_more_primes() -> Error {
@@ -106,6 +108,61 @@ fn divides(ring: &PolyRing<Integers>, a: &[Integer], b: &[Integer], limits: &Lim
     ring.divide_exactly(b, a, limits).is_ok()
 }
 
+/// `[s, t, [r]]` with `s * a + t * b = r`, a number that isn't zero, for two polynomials without a common
+/// factor. The number is their resultant, so that all of these are integers and none is long.
+fn cofactors(a: &[Integer], b: &[Integer], limits: &Limits) -> Result<[Vec<Integer>; 3]> {
+    let ring = PolyRing::new(ZZ, "x");
+    let (degree_a, degree_b) = (a.len() - 1, b.len() - 1);
+    if degree_b == 0 {
+        return Ok([ring.zero(), ring.one(), b.to_vec()]);
+    }
+    if degree_a == 0 {
+        return Ok([ring.one(), ring.zero(), a.to_vec()]);
+    }
+    let mut known = Remainders::new(degree_b + degree_a + 1);
+    for field in word_primes() {
+        limits.check()?;
+        let Some(image) = cofactors_modulo(&field, a, b, limits)? else { continue };
+        if known.add(&field, &image) {
+            continue;
+        }
+        let mut s = known.numbers();
+        let resultant = s.split_off(degree_b + degree_a);
+        let t = ring.trim(s.split_off(degree_b));
+        let s = ring.trim(s);
+        // The equation itself shows that there were enough primes.
+        if ring.add(&ring.multiply(&s, a, limits)?, &ring.multiply(&t, b, limits)?) == resultant {
+            return Ok([s, t, resultant]);
+        }
+    }
+    Err(no_more_primes())
+}
+
+/// The coefficients of s, those of t and the resultant modulo a prime. There is no answer for the few
+/// primes that divide the resultant or a highest coefficient.
+fn cofactors_modulo(
+    field: &PrimeField,
+    a: &[Integer],
+    b: &[Integer],
+    limits: &Limits,
+) -> Result<Option<Vec<u64>>> {
+    let (a, b) = (modulo(field, a), modulo(field, b));
+    if a.last() == Some(&0) || b.last() == Some(&0) {
+        return Ok(None);
+    }
+    let resultant = field_resultant(field, &a, &b, limits)?;
+    if resultant == 0 {
+        return Ok(None);
+    }
+    let [_, mut image, t] = field_extended_gcd(field, &a, &b, limits)?;
+    image.resize(b.len() - 1, 0);
+    image.extend(t);
+    image.resize(b.len() + a.len() - 2, 0);
+    field.scale(&mut image, &resultant);
+    image.push(resultant);
+    Ok(Some(image))
+}
+
 impl Coefficients for Rationals {
     fn gcd_polys(&self, a: &[Fraction], b: &[Fraction], limits: &Limits) -> Result<Vec<Fraction>> {
         let (a, b) = (common_denominator(a).0, common_denominator(b).0);
@@ -123,5 +180,63 @@ impl Coefficients for Rationals {
         let power = |x: Integer, n: usize| x.power_within(n as u64, limits);
         let below = power(below_a, b.len() - 1)? * power(below_b, a.len() - 1)?;
         Fraction::new(ZZ.resultant_polys(&whole_a, &whole_b, limits)?, below)
+    }
+
+    fn extended_gcd_polys(
+        &self,
+        a: &[Fraction],
+        b: &[Fraction],
+        limits: &Limits,
+    ) -> Result<[Vec<Fraction>; 3]> {
+        if a.is_empty() || b.is_empty() {
+            return field_extended_gcd(self, a, b, limits);
+        }
+        let ring = PolyRing::new(ZZ, "x");
+        let ((a, below_a), (b, below_b)) = (common_denominator(a), common_denominator(b));
+        let common = ZZ.gcd_polys(&a, &b, limits)?;
+        let a = ring.divide_exactly(&a, &common, limits)?;
+        let b = ring.divide_exactly(&b, &common, limits)?;
+        let [s, t, resultant] = cofactors(&a, &b, limits)?;
+        // The highest coefficient of the common divisor becomes 1.
+        let top = &common[common.len() - 1];
+        let below = &resultant[0] * top;
+        let over = |list: &[Integer], factor: &Integer, below: &Integer| {
+            list.iter().map(|c| Fraction::new(c * factor, below.clone())).collect::<Result<_>>()
+        };
+        Ok([
+            over(&common, &Integer::ONE, top)?,
+            over(&s, &below_a, &below)?,
+            over(&t, &below_b, &below)?,
+        ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sorrel_base::Random;
+    use sorrel_ring::QQ;
+
+    /// A polynomial with small fractions as coefficients.
+    fn fractions(random: &mut Random, count: usize) -> Vec<Fraction> {
+        let mut entry = || {
+            let above = Integer::from(random.below(19) as i64 - 9);
+            Fraction::new(above, Integer::from(random.below(5) + 1)).unwrap()
+        };
+        let list = (0..count).map(|_| entry()).collect();
+        PolyRing::new(QQ, "x").trim(list)
+    }
+
+    #[test]
+    fn cofactors_are_those_of_euclid() {
+        let (ring, none) = (PolyRing::new(QQ, "x"), Limits::none());
+        let mut random = Random::new(1);
+        for round in 0..200 {
+            let [a, b, c] = [1, 7, 60].map(|n| fractions(&mut random, round / n % 8 % 5));
+            for (a, b) in [(ring.mul(&a, &c), ring.mul(&b, &c)), (a, b)] {
+                let answer = QQ.extended_gcd_polys(&a, &b, &none).unwrap();
+                assert_eq!(answer, field_extended_gcd(&QQ, &a, &b, &none).unwrap(), "{a:?} {b:?}");
+            }
+        }
     }
 }

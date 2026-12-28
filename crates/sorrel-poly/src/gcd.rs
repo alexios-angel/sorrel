@@ -33,6 +33,19 @@ pub trait Coefficients: Domain {
         b: &[Self::Element],
         limits: &Limits,
     ) -> Result<Self::Element>;
+
+    /// `[g, s, t]` with the greatest common divisor `g = s * a + t * b`, over a field.
+    fn extended_gcd_polys(
+        &self,
+        a: &[Self::Element],
+        b: &[Self::Element],
+        limits: &Limits,
+    ) -> Result<[Vec<Self::Element>; 3]>
+    where
+        Self: Field,
+    {
+        field_extended_gcd(self, a, b, limits)
+    }
 }
 
 /// Fields for which nothing is better than the general way.
@@ -343,29 +356,37 @@ impl<R: Coefficients> PolyRing<R> {
     }
 }
 
-impl<F: Coefficients + Field> PolyRing<F> {
-    /// The greatest common divisor g with cofactors: `[g, s, t]` with `g = s * a + t * b`.
-    pub(crate) fn field_extended_gcd(
-        &self,
-        a: &Poly<F>,
-        b: &Poly<F>,
-        limits: &Limits,
-    ) -> Result<[Poly<F>; 3]> {
-        let cofactors = Some([self.one(), self.zero()]);
-        let pair = Pair { numbers: [a.clone(), b.clone()], cofactors }.finish(self, limits)?;
-        let [common, _] = pair.numbers;
-        let Some([s, _]) = pair.cofactors.filter(|_| !common.is_empty()) else {
-            return Ok([self.zero(), self.zero(), self.zero()]);
-        };
-        let unit = self.base().inverse(&common[common.len() - 1])?;
-        let (common, s) = (self.scaled(&common, &unit), self.scaled(&s, &unit));
-        let t = match b.is_empty() {
-            true => self.zero(),
-            false => {
-                let left = self.sub(&common, &self.multiply(&s, a, limits)?);
-                self.div_rem_by_unit(&left, b, limits)?.0
-            }
-        };
-        Ok([common, s, t])
+/// The greatest common divisor over a field, with 1 as its highest coefficient, and the two polynomials
+/// that show it: `[g, s, t]` with `g = s * a + t * b`.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_poly::field_extended_gcd;
+/// use sorrel_ring::PrimeField;
+/// let field = PrimeField::new(7).unwrap();
+/// // x^2 + 1 and x: 1 = 1 (x^2 + 1) - x x
+/// let answer = field_extended_gcd(&field, &[1, 0, 1], &[0, 1], &Limits::none());
+/// assert_eq!(answer, Ok([vec![1], vec![1], vec![0, 6]]));
+/// ```
+pub fn field_extended_gcd<R: Field>(
+    field: &R,
+    a: &[R::Element],
+    b: &[R::Element],
+    limits: &Limits,
+) -> Result<[Poly<R>; 3]> {
+    let ring = PolyRing::new(field.clone(), "x");
+    let cofactors = Some([ring.one(), ring.zero()]);
+    let pair = Pair { numbers: [a.to_vec(), b.to_vec()], cofactors }.finish(&ring, limits)?;
+    let [common, _] = pair.numbers;
+    let Some([s, _]) = pair.cofactors.filter(|_| !common.is_empty()) else {
+        return Ok([ring.zero(), ring.zero(), ring.zero()]);
+    };
+    let unit = field.inverse(&common[common.len() - 1])?;
+    let (common, s) = (ring.scaled(&common, &unit), ring.scaled(&s, &unit));
+    if b.is_empty() {
+        return Ok([common, s, ring.zero()]);
     }
+    let left = ring.sub(&common, &ring.multiply(&s, a, limits)?);
+    let (t, _) = ring.div_rem_by_unit(&left, b, limits)?;
+    Ok([common, s, t])
 }
