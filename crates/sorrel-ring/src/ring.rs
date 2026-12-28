@@ -1,7 +1,7 @@
 //! The traits.
 
 use crate::lists;
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use std::fmt::Debug;
 
@@ -60,14 +60,56 @@ pub trait Ring: Clone + PartialEq + Debug + Send + Sync + 'static {
 
     /// `a` to a power. The power 0 is always 1.
     fn power(&self, a: &Self::Element, exponent: u64) -> Self::Element {
+        unlimited(self.power_within(a, exponent, &Limits::none()))
+    }
+
+    /// `a * b`, or an error if a limit was reached. A ring with elements of any length replaces this.
+    fn mul_within(
+        &self,
+        a: &Self::Element,
+        b: &Self::Element,
+        limits: &Limits,
+    ) -> Result<Self::Element> {
+        limits.check()?;
+        Ok(self.mul(a, b))
+    }
+
+    /// The same as [`Ring::divide`], or an error if a limit was reached. A ring with elements of any length
+    /// replaces this.
+    fn divide_within(
+        &self,
+        a: &Self::Element,
+        b: &Self::Element,
+        limits: &Limits,
+    ) -> Result<Self::Element> {
+        limits.check()?;
+        self.divide(a, b)
+    }
+
+    /// `a` to a power, or an error if a limit was reached.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_ring::{PrimeField, Ring};
+    /// let field = PrimeField::new(7).unwrap();
+    /// assert_eq!(field.power_within(&3, 6, &Limits::none()), Ok(1));
+    /// let limits = Limits::none().with_seconds(0.0).unwrap();
+    /// assert!(field.power_within(&3, 6, &limits).is_err());
+    /// ```
+    fn power_within(
+        &self,
+        a: &Self::Element,
+        exponent: u64,
+        limits: &Limits,
+    ) -> Result<Self::Element> {
         let mut power = self.one();
         for place in (0..64 - exponent.leading_zeros()).rev() {
-            power = self.mul(&power, &power);
+            power = self.mul_within(&power, &power, limits)?;
             if exponent >> place & 1 == 1 {
-                power = self.mul(&power, a);
+                power = self.mul_within(&power, a, limits)?;
             }
         }
-        power
+        Ok(power)
     }
 
     /// The sum of all `a[i] * b[i]`.

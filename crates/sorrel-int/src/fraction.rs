@@ -1,7 +1,7 @@
 //! Fractions of integers.
 
 use crate::Integer;
-use sorrel_base::{Error, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use std::cmp::Ordering;
 use std::fmt;
 use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign};
@@ -148,10 +148,35 @@ impl Fraction {
     /// ```
     pub fn power(&self, exponent: i64) -> Result<Fraction> {
         let base = if exponent < 0 { self.inverse()? } else { self.clone() };
-        let limits = sorrel_base::Limits::none();
+        base.power_within(exponent.unsigned_abs(), &Limits::none())
+    }
+
+    /// The fraction to a power, or an error if a limit was reached.
+    pub fn power_within(&self, exponent: u64, limits: &Limits) -> Result<Fraction> {
         Ok(Fraction {
-            numerator: base.numerator.power_within(exponent.unsigned_abs(), &limits)?,
-            denominator: base.denominator.power_within(exponent.unsigned_abs(), &limits)?,
+            numerator: self.numerator.power_within(exponent, limits)?,
+            denominator: self.denominator.power_within(exponent, limits)?,
+        })
+    }
+
+    /// The product, or an error if a limit was reached.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::Fraction;
+    /// let (a, b) = (Fraction::new(2, 3).unwrap(), Fraction::new(3, 4).unwrap());
+    /// assert_eq!(a.multiply(&b, &Limits::none()), Fraction::new(1, 2));
+    /// ```
+    pub fn multiply(&self, other: &Fraction, limits: &Limits) -> Result<Fraction> {
+        // The fractions are in lowest terms, so only these two pairs can have common factors.
+        let left = self.numerator.gcd_within(&other.denominator, limits)?;
+        let right = other.numerator.gcd_within(&self.denominator, limits)?;
+        let quotient = |x: &Integer, by: &Integer| divide(x.clone(), by);
+        let above = [quotient(&self.numerator, &left), quotient(&other.numerator, &right)];
+        let below = [quotient(&self.denominator, &right), quotient(&other.denominator, &left)];
+        Ok(Fraction {
+            numerator: above[0].multiply(&above[1], limits)?,
+            denominator: below[0].multiply(&below[1], limits)?,
         })
     }
 
@@ -288,13 +313,7 @@ fn reduce(numerator: Integer, denominator: Integer, suspect: &Integer) -> Fracti
 impl<'a> Mul<&'a Fraction> for &'a Fraction {
     type Output = Fraction;
     fn mul(self, other: &Fraction) -> Fraction {
-        let left = self.numerator.gcd(&other.denominator);
-        let right = other.numerator.gcd(&self.denominator);
-        let quotient = |x: &Integer, by: &Integer| divide(x.clone(), by);
-        Fraction {
-            numerator: quotient(&self.numerator, &left) * quotient(&other.numerator, &right),
-            denominator: quotient(&self.denominator, &right) * quotient(&other.denominator, &left),
-        }
+        unlimited(self.multiply(other, &Limits::none()))
     }
 }
 

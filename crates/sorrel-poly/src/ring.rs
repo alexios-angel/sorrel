@@ -1,7 +1,7 @@
 //! The ring of polynomials over another ring.
 
 use crate::gcd::Coefficients;
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_ring::{Domain, EuclideanDomain, Field, Ring, power_text, sum_text};
 use std::sync::Arc;
@@ -83,34 +83,6 @@ impl<R: Ring> PolyRing<R> {
         Ok(self.trim(self.base.mul_polys(a, b, limits)?))
     }
 
-    /// The polynomial to a power, or an error if a limit was reached.
-    ///
-    /// ```
-    /// use sorrel_base::Limits;
-    /// use sorrel_poly::PolyRing;
-    /// use sorrel_ring::ZZ;
-    /// let ring = PolyRing::new(ZZ, "x");
-    /// let f = ring.from_integers([1, 1]);
-    /// assert_eq!(ring.power_within(&f, 3, &Limits::none()), Ok(ring.from_integers([1, 3, 3, 1])));
-    /// ```
-    pub fn power_within(
-        &self,
-        f: &[R::Element],
-        exponent: u64,
-        limits: &Limits,
-    ) -> Result<Poly<R>> {
-        let size = (f.len() as u64).saturating_mul(exponent).saturating_mul(16);
-        let _room = limits.room(usize::try_from(size).unwrap_or(usize::MAX))?;
-        let mut power = self.one();
-        for place in (0..64 - exponent.leading_zeros()).rev() {
-            power = self.multiply(&power, &power, limits)?;
-            if exponent >> place & 1 == 1 {
-                power = self.multiply(&power, f, limits)?;
-            }
-        }
-        Ok(power)
-    }
-
     /// Joins two lists of coefficients, where the shorter one goes on with zeros.
     fn join(
         &self,
@@ -152,11 +124,43 @@ impl<R: Ring> Ring for PolyRing<R> {
         a.iter().map(|a| self.base.negate(a)).collect()
     }
     fn mul(&self, a: &Self::Element, b: &Self::Element) -> Self::Element {
-        // Without limits there is no error.
-        self.multiply(a, b, &Limits::none()).unwrap_or_default()
+        unlimited(self.multiply(a, b, &Limits::none()))
     }
     fn divide(&self, a: &Self::Element, b: &Self::Element) -> Result<Self::Element> {
         self.divide_exactly(a, b, &Limits::none())
+    }
+    fn mul_within(
+        &self,
+        a: &Self::Element,
+        b: &Self::Element,
+        limits: &Limits,
+    ) -> Result<Self::Element> {
+        self.multiply(a, b, limits)
+    }
+    fn divide_within(
+        &self,
+        a: &Self::Element,
+        b: &Self::Element,
+        limits: &Limits,
+    ) -> Result<Self::Element> {
+        self.divide_exactly(a, b, limits)
+    }
+    fn power_within(
+        &self,
+        f: &Self::Element,
+        exponent: u64,
+        limits: &Limits,
+    ) -> Result<Self::Element> {
+        let size = (f.len() as u64).saturating_mul(exponent).saturating_mul(16);
+        let _room = limits.room(usize::try_from(size).unwrap_or(usize::MAX))?;
+        let mut power = self.one();
+        for place in (0..64 - exponent.leading_zeros()).rev() {
+            power = self.multiply(&power, &power, limits)?;
+            if exponent >> place & 1 == 1 {
+                power = self.multiply(&power, f, limits)?;
+            }
+        }
+        Ok(power)
     }
     fn characteristic(&self) -> Integer {
         self.base.characteristic()

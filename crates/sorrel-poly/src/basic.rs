@@ -83,7 +83,7 @@ impl<R: Ring> PolyRing<R> {
         let half = if half >= f.len() { half / 2 } else { half };
         let high = self.compose(&f[half..], g, limits)?;
         let low = self.compose(&f[..half], g, limits)?;
-        let power = self.power_within(g, half as u64, limits)?;
+        let power = self.power_within(&g.to_vec(), half as u64, limits)?;
         Ok(self.add(&self.multiply(&high, &power, limits)?, &low))
     }
 }

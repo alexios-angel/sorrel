@@ -74,6 +74,12 @@ impl Ring for Integers {
     fn add_product(&self, sum: &mut Integer, a: &Integer, b: &Integer) {
         sum.add_product(a, b);
     }
+    fn mul_within(&self, a: &Integer, b: &Integer, limits: &Limits) -> Result<Integer> {
+        a.multiply(b, limits)
+    }
+    fn power_within(&self, a: &Integer, exponent: u64, limits: &Limits) -> Result<Integer> {
+        a.power_within(exponent, limits)
+    }
     fn dot(&self, a: &[Integer], b: &[Integer]) -> Integer {
         Integer::dot(a, b)
     }
@@ -143,6 +149,15 @@ impl Ring for Rationals {
     }
     fn text(&self, a: &Fraction) -> String {
         a.to_string()
+    }
+    fn mul_within(&self, a: &Fraction, b: &Fraction, limits: &Limits) -> Result<Fraction> {
+        a.multiply(b, limits)
+    }
+    fn divide_within(&self, a: &Fraction, b: &Fraction, limits: &Limits) -> Result<Fraction> {
+        a.multiply(&b.inverse()?, limits)
+    }
+    fn power_within(&self, a: &Fraction, exponent: u64, limits: &Limits) -> Result<Fraction> {
+        a.power_within(exponent, limits)
     }
     fn dot(&self, a: &[Fraction], b: &[Fraction]) -> Fraction {
         Fraction::dot(a, b)
