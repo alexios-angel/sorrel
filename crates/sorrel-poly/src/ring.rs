@@ -151,6 +151,10 @@ impl<R: Ring> Ring for PolyRing<R> {
         exponent: u64,
         limits: &Limits,
     ) -> Result<Self::Element> {
+        if f.len() <= 1 {
+            let constant = f.first().cloned().unwrap_or_else(|| self.base.zero());
+            return Ok(self.constant(self.base.power_within(&constant, exponent, limits)?));
+        }
         let size = (f.len() as u64).saturating_mul(exponent).saturating_mul(16);
         let _room = limits.room(usize::try_from(size).unwrap_or(usize::MAX))?;
         let mut power = self.one();

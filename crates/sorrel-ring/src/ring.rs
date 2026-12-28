@@ -132,8 +132,9 @@ pub trait Ring: Clone + PartialEq + Debug + Send + Sync + 'static {
             return Err(Error::invalid("this power needs an exponent from 0 on"));
         }
         let digits = exponent.with_digits(|_, digits| digits.to_vec());
-        let mut power = self.one();
-        for &digit in digits.iter().rev() {
+        let Some((&top, others)) = digits.split_last() else { return Ok(self.one()) };
+        let mut power = self.power_within(a, top, limits)?;
+        for &digit in others.iter().rev() {
             for _ in 0..2 {
                 power = self.power_within(&power, 1 << 32, limits)?;
             }
