@@ -10,7 +10,7 @@ use std::collections::HashMap;
 const NONE: Limits = Limits::none();
 
 pub fn answer(question: &mut Question, run: &mut Run) -> bool {
-    // Reading an argument takes it out of the question, and the other areas need theirs.
+    // Reading an argument takes it away from the areas that are asked after this one.
     if !question.operation.starts_with("expr_") {
         return false;
     }
