@@ -110,6 +110,7 @@ name = "sorrel-bench"
 version = "0.1.0"
 dependencies = [
  "sorrel-base",
+ "sorrel-finite",
  "sorrel-int",
  "sorrel-poly",
  "sorrel-ring",

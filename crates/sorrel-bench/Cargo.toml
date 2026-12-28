@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 sorrel-base.workspace = true
+sorrel-finite.workspace = true
 sorrel-int.workspace = true
 sorrel-poly.workspace = true
 sorrel-ring.workspace = true

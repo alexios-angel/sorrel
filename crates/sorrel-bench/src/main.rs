@@ -4,6 +4,7 @@
 //! code is 3 when Sorrel can't answer the question.
 #![forbid(unsafe_code)]
 
+mod fields;
 mod numbers;
 mod polynomials;
 mod question;
@@ -30,7 +31,7 @@ fn main() -> ExitCode {
     };
     let seconds = seconds.parse().ok().and_then(|x| Duration::try_from_secs_f64(x).ok());
     let mut run = Run::new(seconds.unwrap_or_default());
-    let areas = [numbers::answer, polynomials::answer];
+    let areas = [numbers::answer, fields::answer, polynomials::answer];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {
         eprintln!("not supported yet: {}", question.operation);
         return ExitCode::from(3);
