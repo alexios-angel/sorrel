@@ -1,5 +1,7 @@
 # Mistakes that a test has to notice. break.py makes them one at a time in a copy of the code.
 # `old` has to be there exactly once. `test` has the arguments for `cargo test`, or begins with `pytest`.
+# With `avx2` before them, the arguments are for code that needs AVX2. A mistake in a kernel has to be noticed
+# in all three programs that are made of it, and the last one needs a GPU.
 
 [[mistake]]
 why = "what other tables take is forgotten in the limit on memory"
@@ -705,3 +707,94 @@ file = "crates/sorrel-factor/src/knapsack.rs"
 old = "let bound = &Integer::from(count) << (2 * weight);"
 new = "let bound = &Integer::ONE << (2 * weight);"
 test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the kernel leaves a remainder that is p or more, without AVX2"
+file = "kernels/matrix.mlir"
+old = '%smaller = arith.minui %rest, %other : i64'
+new = '%smaller = arith.addi %rest, %zero : i64'
+test = "-p sorrel-word --lib matrix"
+
+[[mistake]]
+why = "the kernel leaves a remainder that is p or more, with AVX2"
+file = "kernels/matrix.mlir"
+old = '%smaller = arith.minui %rest, %other : i64'
+new = '%smaller = arith.addi %rest, %zero : i64'
+test = "avx2 -p sorrel-word --lib matrix"
+
+[[mistake]]
+why = "the kernel leaves a remainder that is p or more, on a GPU"
+file = "kernels/matrix.mlir"
+old = '%smaller = arith.minui %rest, %other : i64'
+new = '%smaller = arith.addi %rest, %zero : i64'
+test = "-p sorrel-opencl --test gpu"
+
+[[mistake]]
+why = "the kernel reads the sign of a sum from the wrong bit, without AVX2"
+file = "kernels/matrix.mlir"
+old = '%c63 = arith.constant 63 : i64'
+new = '%c63 = arith.constant 62 : i64'
+test = "-p sorrel-word --lib matrix"
+
+[[mistake]]
+why = "the kernel reads the sign of a sum from the wrong bit, with AVX2"
+file = "kernels/matrix.mlir"
+old = '%c63 = arith.constant 63 : i64'
+new = '%c63 = arith.constant 62 : i64'
+test = "avx2 -p sorrel-word --lib matrix"
+
+[[mistake]]
+why = "the kernel reads the sign of a sum from the wrong bit, on a GPU"
+file = "kernels/matrix.mlir"
+old = '%c63 = arith.constant 63 : i64'
+new = '%c63 = arith.constant 62 : i64'
+test = "-p sorrel-opencl --test gpu"
+
+[[mistake]]
+why = "one random vector is enough for every prime"
+file = "crates/sorrel-opencl/src/check.rs"
+old = '(BITS / (field.modulus().value() as f64).log2()).ceil() as usize'
+new = '1'
+test = "-p sorrel-opencl --lib"
+
+[[mistake]]
+why = "a product is compared with itself"
+file = "crates/sorrel-opencl/src/check.rs"
+old = 'if times(field, a, &y, limits)? != times(field, c, &x, limits)? {'
+new = 'if times(field, c, &x, limits)? != times(field, c, &x, limits)? {'
+test = "-p sorrel-opencl --lib"
+
+[[mistake]]
+why = "a piece in the middle of a row begins at its start"
+file = "crates/sorrel-opencl/src/product.rs"
+old = 'column..across.min(column.saturating_add(size))'
+new = '0..across.min(column.saturating_add(size))'
+test = "-p sorrel-opencl --lib"
+
+[[mistake]]
+why = "all work goes out in one piece"
+file = "crates/sorrel-opencl/src/product.rs"
+old = 'size = ((done as f64 * ratio.clamp(0.25, 4.0)) as usize).max(1);'
+new = 'size = usize::MAX;'
+test = "-p sorrel-opencl --lib"
+
+[[mistake]]
+why = "strips are as long as the matrix, without whole groups of eight"
+file = "crates/sorrel-opencl/src/product.rs"
+old = 'middle.next_multiple_of(8)'
+new = 'middle'
+test = "-p sorrel-opencl --test gpu"
+
+[[mistake]]
+why = "a product may have more memory than the limit says"
+file = "crates/sorrel-opencl/src/product.rs"
+old = 'let _room = limits.room(bytes(tiles, depth).saturating_mul(2))?;'
+new = ''
+test = "-p sorrel-opencl --test gpu"
+
+[[mistake]]
+why = "primes that are too large for the kernel are taken"
+file = "crates/sorrel-opencl/src/field.rs"
+old = 'if field.modulus().value() >= 1 << 30 {'
+new = 'if field.modulus().value() >= 1 << 32 {'
+test = "-p sorrel-opencl --test gpu"

@@ -22,7 +22,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 BROKEN = ROOT / "target/broken"
 COPIED = (
-    *("Cargo.toml", "Cargo.lock", "pyproject.toml", "uv.lock", ".python-version"),
+    *("Cargo.toml", "Cargo.lock", "pyproject.toml", "uv.lock", ".python-version", "rustfmt.toml"),
     *("README.md", "NOTICE", "COPYING", "COPYING.LESSER"),
     *("crates", "kernels", "python", "tests", "tools"),
 )
@@ -64,12 +64,13 @@ class Copy:
         self.tree = tree
         copy_to(tree)
 
-    def passes(self, command: list[str]) -> bool:
+    def passes(self, command: list[str], **more: str) -> bool:
         """Run a command in the copy, and say whether it succeeds."""
         env = os.environ | {
             "CARGO_TARGET_DIR": str(self.tree / "target"),
             # The copies work side by side, so each one gets by with one compiler.
             "CARGO_BUILD_JOBS": "1",
+            **more,
         }
         env.pop("VIRTUAL_ENV", None)
         try:
@@ -86,28 +87,40 @@ class Copy:
             return self.passes(
                 ["uv", "run", "--locked", "--quiet", "python", "-c", "import sorrel"]
             )
-        return self.passes(["cargo", "test", "--quiet", "--no-run", *test.split(" -- ")[0].split()])
+        return self.cargo_test(test.split(" -- ")[0], "--no-run")
 
     def succeeds(self, test: str) -> bool:
         """Run some tests."""
         first, *rest = test.split()
         if first == "pytest":
             return self.passes(["uv", "run", "--locked", "--quiet", "pytest", "--exitfirst", *rest])
-        return self.passes(["cargo", "test", "--quiet", *test.split()])
+        return self.cargo_test(test)
+
+    def cargo_test(self, test: str, *options: str) -> bool:
+        """Run `cargo test`, with code for processors with AVX2 if that is the first word."""
+        more = {"RUSTFLAGS": "-C target-cpu=x86-64-v3"} if test.startswith("avx2 ") else {}
+        arguments = test.removeprefix("avx2 ").split()
+        return self.passes(["cargo", "test", "--quiet", *options, *arguments], **more)
+
+    def write(self, name: str, text: str) -> bool:
+        """Change a file. A kernel is turned into Rust and OpenCL C again."""
+        (self.tree / name).write_text(text)
+        tool = ["uv", "run", "--isolated", "--locked", "--only-dev", "--quiet", "python",
+                "tools/kernels.py"]  # fmt: skip
+        return not name.startswith("kernels/") or self.passes(tool)
 
     def try_mistake(self, mistake: dict[str, str]) -> str:
         """Make one mistake, run its tests and mend it. Gives what is wrong with the tests."""
-        path = self.tree / mistake["file"]
-        text = path.read_text()
+        text = (self.tree / mistake["file"]).read_text()
         if text.count(mistake["old"]) != 1:
             return f"the old text is there {text.count(mistake['old'])} times"
-        path.write_text(text.replace(mistake["old"], mistake["new"]))
+        broken = text.replace(mistake["old"], mistake["new"])
         try:
-            if not self.builds(mistake["test"]):
+            if not self.write(mistake["file"], broken) or not self.builds(mistake["test"]):
                 return "it doesn't compile"
             return "NOT NOTICED" if self.succeeds(mistake["test"]) else ""
         finally:
-            path.write_text(text)
+            self.write(mistake["file"], text)
 
 
 def spread(jobs: int, work: Callable[[Copy, Any], Any], over: list[Any]) -> Iterator[Any]:
