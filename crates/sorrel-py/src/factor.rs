@@ -168,6 +168,12 @@ impl PyFactorization {
         let (unit, pairs) = unit_and_pairs(py, f, factors)?;
         Ok(PyFactorization { ring, unit: unit.unbind(), pairs: pairs.unbind(), text })
     }
+
+    /// A factorisation from its parts, for the polynomials in several variables: their ring, the unit,
+    /// the list of pairs (factor, exponent) and the product as Python code.
+    pub fn from_parts(ring: Py<PyRing>, unit: Py<PyAny>, pairs: Py<PyList>, text: String) -> Self {
+        PyFactorization { ring, unit, pairs, text }
+    }
 }
 
 #[pymethods]
