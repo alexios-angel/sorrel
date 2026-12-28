@@ -33,6 +33,202 @@ pre-commit install
 ./check
 ```
 
+## Add something
+
+Every new function gets an example that runs as a test, a test that checks its answers in a second way,
+an operation in `comparison/operations.py`, and a planned mistake in `tests/breaks.toml` that its tests
+have to notice. `tests/break.py` makes these mistakes one by one.
+
+### A ring
+
+A ring is a small value, and its elements are plain data that don't know their ring. This one has the
+numbers a + b·i with integers a and b:
+
+```rust
+use sorrel_base::{Limits, Result};
+use sorrel_int::Integer;
+use sorrel_matrix::{Entries, Matrices, Matrix};
+use sorrel_ring::{Ring, ZZ, laws};
+
+#[derive(Clone, Debug, PartialEq)]
+struct Gaussian;
+
+impl Ring for Gaussian {
+    type Element = [Integer; 2];
+
+    fn zero(&self) -> Self::Element {
+        self.integer(&Integer::ZERO)
+    }
+    fn one(&self) -> Self::Element {
+        self.integer(&Integer::ONE)
+    }
+    fn integer(&self, n: &Integer) -> Self::Element {
+        [n.clone(), Integer::ZERO]
+    }
+    fn is_zero(&self, a: &Self::Element) -> bool {
+        a[0].is_zero() && a[1].is_zero()
+    }
+    fn add(&self, a: &Self::Element, b: &Self::Element) -> Self::Element {
+        [&a[0] + &b[0], &a[1] + &b[1]]
+    }
+    fn sub(&self, a: &Self::Element, b: &Self::Element) -> Self::Element {
+        [&a[0] - &b[0], &a[1] - &b[1]]
+    }
+    fn negate(&self, a: &Self::Element) -> Self::Element {
+        self.sub(&self.zero(), a)
+    }
+    fn mul(&self, a: &Self::Element, b: &Self::Element) -> Self::Element {
+        [&a[0] * &b[0] - &a[1] * &b[1], &a[0] * &b[1] + &a[1] * &b[0]]
+    }
+    fn divide(&self, a: &Self::Element, b: &Self::Element) -> Result<Self::Element> {
+        // Times c - d*i, the divisor c + d*i becomes the integer c^2 + d^2.
+        let size = &b[0] * &b[0] + &b[1] * &b[1];
+        let [x, y] = self.mul(a, &[b[0].clone(), -&b[1]]);
+        Ok([ZZ.divide(&x, &size)?, ZZ.divide(&y, &size)?])
+    }
+    fn characteristic(&self) -> Integer {
+        Integer::ZERO
+    }
+    fn size(&self) -> Integer {
+        Integer::ZERO
+    }
+    fn text(&self, a: &Self::Element) -> String {
+        format!("{} + {}*i", a[0], a[1])
+    }
+}
+
+// The usual ways to compute with matrices are right for every ring.
+impl Entries for Gaussian {}
+
+let number = |a: i64, b: i64| [Integer::from(a), Integer::from(b)];
+let some = [number(0, 0), number(1, 0), number(0, 1), number(-2, 3), number(5, 5)];
+assert_eq!(laws::check(&Gaussian, &some), Ok(()));
+
+let a = Matrix::new(2, 2, vec![number(1, 1), number(0, 2), number(3, 0), number(1, -1)]).unwrap();
+let determinant = Matrices::new(Gaussian).determinant(&a, &Limits::none()).unwrap();
+assert_eq!(determinant, number(2, -6));
+```
+
+`laws::check` tries the laws that every ring obeys, and all functions for whole lists. When a benchmark
+shows that one of these functions is too slow, the ring replaces it, and everything above gets faster.
+
+Python can use the rings in one list, at the end of `crates/sorrel-py/src/rings.rs`. A new one also needs
+its lines in the table of conversions, `crates/sorrel-py/src/convert.rs`.
+
+### An algorithm
+
+Ask for the weakest trait that is enough, so that it works for as many rings as possible:
+
+```rust
+use sorrel_base::{Limits, Result};
+use sorrel_int::Integer;
+use sorrel_ring::{EuclideanDomain, ZZ};
+
+/// The greatest common divisor of a whole list: of integers, or of polynomials over a field.
+fn common_divisor<R: EuclideanDomain>(
+    ring: &R,
+    list: &[R::Element],
+    limits: &Limits,
+) -> Result<R::Element> {
+    let mut common = ring.zero();
+    for x in list {
+        limits.check()?;
+        [common, _, _] = ring.extended_gcd(&common, x, limits)?;
+    }
+    Ok(common)
+}
+
+let list = [12, 18, 30].map(Integer::from);
+assert_eq!(common_divisor(&ZZ, &list, &Limits::none()), Ok(Integer::from(6)));
+```
+
+- Name the book or the paper that it comes from.
+- Take `&Limits`, and ask `check` in every long loop. Then a user can stop it, or give it a limit.
+- An input that makes no sense is an `Error`. Nothing may panic.
+- Write a special version for one ring only when a benchmark shows that it pays.
+
+### A kernel
+
+A kernel is an innermost loop that takes nearly all the time. It is written once, in MLIR, and says what
+one number of the result is:
+
+```mlir
+// kernels/matrix.mlir
+%product = arith.muli %x_wide, %y_wide : i64
+```
+
+`uv run tools/kernels.py` turns it into Rust that computes many of these numbers side by side:
+
+```rust,ignore
+// crates/sorrel-word/src/generated/matrix.rs
+let product: [[u64; COLUMNS]; ROWS] =
+    from_fn(|i| from_fn(|j| x_wide[i].wrapping_mul(y_wide[j])));
+```
+
+Put the new kernel into `kernels/`, run the tool, and commit both files. `./check` fails when they don't
+belong together. An operation that the tool doesn't know is refused by its name, and gets a line in
+its table `OPERATIONS`. A kernel stays only if it is at least as fast as the same loop by hand.
+
+### A Python function
+
+It goes into the class that it belongs to. `each!` picks the Rust function for the ring once per call:
+
+```rust,ignore
+// crates/sorrel-py/src/matrix.rs
+/// The sum of the entries on the diagonal.
+///
+/// >>> from sorrel import Matrix
+/// >>> Matrix([[1, 2], [3, 4]]).trace()
+/// 5
+fn trace<'py>(&self, py: Python<'py>) -> Answer<'py> {
+    wrap(
+        py,
+        each!(AnyMatrix, &*self.now(), a => {
+            a.entry(a.space().trace(&a.matrix).map_err(Failure)?)
+        }),
+    )
+}
+```
+
+Its types go into the stub, and `./check` compares the two:
+
+```python
+# python/sorrel/_native.pyi
+def trace(self) -> Any: ...
+```
+
+A function that may take long also gets `**limits` and does its work in `run`, as `det` does. Then Python
+can do other things meanwhile, and Ctrl-C stops it. `uv run pytest` builds the package again by itself.
+
+### From a prototype to Rust
+
+A new idea may start in Python, in `python/sorrel/prototype/`, with nothing but the standard library and
+Sorrel. Nothing else may import from there, and its tests call the function that users will call. Once
+its name and its arguments no longer change:
+
+1. Write it in Rust with the same name and arguments. The same tests now run on the new version.
+2. Move the Python version to `tests/`, where it stays as a slow second opinion.
+3. Compare both on random questions, and measure both.
+
+```python
+import random
+
+from sorrel import ZZ
+
+
+def gcd(a, b):
+    """The former prototype."""
+    while b:
+        a, b = b, a % b
+    return abs(a)
+
+
+def test_gcd_like_the_prototype():
+    for _ in range(100):
+        a, b = (ZZ(random.getrandbits(200)) for _ in range(2))
+        assert a.gcd(b) == gcd(a, b)
+```
+
 ## Compare it with others
 
 `./compare` asks Sorrel, FLINT 3.6.0 and PARI 2.17.2 the same random questions from every area, and

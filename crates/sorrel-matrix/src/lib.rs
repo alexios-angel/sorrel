@@ -26,3 +26,8 @@ mod tests;
 pub use entries::{Echelon, Entries};
 pub use matrices::Matrices;
 pub use matrix::Matrix;
+
+/// The examples in the README use every crate up to this one.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct Readme;
