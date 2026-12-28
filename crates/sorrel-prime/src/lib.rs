@@ -29,5 +29,6 @@ pub use primality::{
     probable_primality,
 };
 pub use proof::is_prime;
+pub use roots::{is_quad_residue, quadratic_residues, sqrt_mod};
 pub use sieve::Primes;
 pub use word::factor_word;
