@@ -12,6 +12,7 @@ mod arithmetic;
 mod congruence;
 mod count;
 mod factor;
+mod order;
 mod powers;
 mod primality;
 mod proof;
@@ -28,6 +29,9 @@ pub use arithmetic::{
 pub use congruence::solve_congruences;
 pub use count::{nth_prime, prime_count};
 pub use factor::{factor, factor_probable};
+pub use order::{
+    discrete_log, is_primitive_root, multiplicative_order, nthroot_mod, primitive_root,
+};
 pub use powers::{multiplicity, perfect_power};
 pub use primality::{
     Primality, next_prime_word, next_probable_prime, previous_prime_word, primality,
