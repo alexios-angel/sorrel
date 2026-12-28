@@ -19,7 +19,7 @@ USES = {
     "sorrel-ring": "base word int",
     "sorrel-poly": "base int ring",
     "sorrel-py": "base",
-    "sorrel-bench": "base word int",
+    "sorrel-bench": "base word int ring poly",
 }
 
 # Files that may contain unsafe code, and why there is no other way.

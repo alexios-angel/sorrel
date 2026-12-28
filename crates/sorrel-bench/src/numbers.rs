@@ -4,6 +4,7 @@ use crate::question::Question;
 use crate::run::Run;
 use sorrel_base::Limits;
 use sorrel_int::{Fraction, Integer};
+use sorrel_ring::{LongResiduesModN, Ring};
 use sorrel_word::Modulus;
 use std::hint::black_box;
 
@@ -14,6 +15,7 @@ pub fn answer(question: &mut Question, run: &mut Run) -> bool {
         "int_to_decimal" | "int_from_decimal" => decimal(question, run),
         "fraction_harmonic" | "fractions_dot" | "fraction_mul" => fractions(question, run),
         "mod_dot" | "mod_inverses" | "mod_powers" => residues(question, run),
+        "bigmod_dot" => long_residues(question, run),
         _ => return false,
     }
     true
@@ -110,4 +112,12 @@ fn residues(question: &mut Question, run: &mut Run) {
         }),
     }
     c.iter().for_each(|&c| run.put_number(c));
+}
+
+fn long_residues(question: &mut Question, run: &mut Run) {
+    let ring = LongResiduesModN::new(question.integer(0)).unwrap();
+    let (a, b) = (question.integers(1), question.integers(2));
+    let mut c = Integer::ZERO;
+    run.time(|| c = ring.dot(&a, &b));
+    run.put_integer(&c);
 }
