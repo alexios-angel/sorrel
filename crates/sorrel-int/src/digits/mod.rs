@@ -9,7 +9,7 @@ pub(crate) use decimal::{from_decimal, to_decimal};
 pub(crate) use divide::{
     Divisor, divide, divide_by_digit, divide_exactly, inverse_of_odd, remainder_by_digit,
 };
-pub(crate) use gcd::{cofactors, gcd, gcd_words};
+pub(crate) use gcd::{cofactors, gcd, gcd_words, halfway};
 pub(crate) use multiply::{multiply, square};
 
 use std::cmp::Ordering;

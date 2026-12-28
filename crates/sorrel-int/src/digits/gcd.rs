@@ -405,6 +405,37 @@ pub(crate) fn cofactors(
     Ok(if a.is_empty() { (b, true, t) } else { (a, false, s) })
 }
 
+/// The first remainder of Euclid's algorithm for m and a smaller a that is not above `most`, and the t
+/// for which it is t * a modulo m: whether t is negative, the remainder, and the digits of t.
+pub(crate) fn halfway(
+    m: &[u64],
+    a: &[u64],
+    most: &[u64],
+    limits: &Limits,
+) -> Result<(bool, Vec<u64>, Vec<u64>)> {
+    let columns = vec![[vec![], vec![1]]];
+    let mut pair = Pair { numbers: [m.to_vec(), a.to_vec()], columns };
+    // Everything from 2^floor on is above `most`, so the steps up to there can't go too far.
+    let floor = bits(most);
+    while pair.numbers.iter().all(|x| x.len() > 1 && bits(x) > floor + 1) {
+        limits.check()?;
+        if pair.numbers.iter().all(|x| x.len() >= HALVES && bits(x) > floor + 64) {
+            // Of the bits from `place` on, at least half are left, which is down to 2^floor.
+            let place = (2 * floor + 2).saturating_sub(pair.bits());
+            pair.upper_part(place, limits)?;
+        }
+        if !pair.step(Some(floor), limits)? {
+            break;
+        }
+    }
+    while compare(&pair.numbers[1 - pair.larger()], most) == Ordering::Greater {
+        pair.divide(None, limits)?;
+    }
+    let small = 1 - pair.larger();
+    let [remainder, t] = [&mut pair.numbers, &mut pair.columns[0]].map(|x| x[small].clone());
+    Ok((small == 0, remainder, t))
+}
+
 /// Euclid's algorithm for two words that are not zero, until one of them is.
 fn all_steps(mut a: u64, mut b: u64) -> ([u64; 2], Steps) {
     let mut steps = [[1, 0], [0, 1]];
@@ -532,6 +563,50 @@ mod tests {
         assert!(minus(product(m00, a), &product(m01, b)) == pair.numbers[0]);
         assert!(minus(product(m11, b), &product(m10, a)) == pair.numbers[1]);
         assert!(minus(product(m00, m11), &product(m01, m10)) == [1]);
+    }
+
+    /// Compares with one long division after the other.
+    fn check_halfway(m: &[u64], a: &[u64], most: &[u64]) {
+        let none = Limits::none();
+        let (mut old, mut new) = ([m.to_vec(), vec![]], [a.to_vec(), vec![1]]);
+        let mut is_negative = false;
+        while compare(&new[0], most) == Ordering::Greater {
+            let (quotient, rest) = divide_lists(&old[0], &new[0], &none).unwrap();
+            let t = plus(times(&quotient, &new[1], &none).unwrap(), &old[1]);
+            old = std::mem::replace(&mut new, [rest, t]);
+            is_negative = !is_negative;
+        }
+        let answer = halfway(m, a, most, &none).unwrap();
+        let [remainder, t] = new;
+        assert!(answer == (is_negative, remainder, t), "{} digits, {most:?}", m.len());
+    }
+
+    /// Some digits, of which the highest one may be short.
+    fn some_digits(random: &mut Random, count: usize, kind: usize) -> Vec<u64> {
+        let mut digits = random.digits(count, kind);
+        if let Some(top) = digits.last_mut() {
+            *top >>= random.below(64);
+        }
+        trim_list(&mut digits);
+        digits
+    }
+
+    #[test]
+    fn remainders_on_the_way() {
+        let mut random = Random::new(5);
+        for (n, tries) in [(1, 60), (2, 60), (3, 30), (9, 30), (60, 9), (700, 4)] {
+            for i in 0..tries {
+                let mut m = some_digits(&mut random, n, i % 3);
+                m.push(1);
+                let size = 1 + random.below(n);
+                let a = some_digits(&mut random, size, 0);
+                let a = divide_lists(&a, &m, &Limits::none()).unwrap().1;
+                let size = random.below(n + 1);
+                check_halfway(&m, &a, &some_digits(&mut random, size, i % 2));
+            }
+        }
+        check_halfway(&[7], &[], &[]);
+        check_halfway(&[7], &[3], &[]);
     }
 
     #[test]

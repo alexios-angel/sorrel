@@ -1,7 +1,7 @@
 //! Common divisors, inverses and Jacobi symbols.
 
 use super::{Integer, Small};
-use crate::digits;
+use crate::{Fraction, digits};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_word::{Modulus, jacobi};
 
@@ -101,6 +101,41 @@ impl Integer {
         Ok(if s.is_negative() { s + n } else { s })
     }
 
+    /// The fraction n / d with n = d * self modulo `modulus`, where n is at most `most[0]` in size and d
+    /// at most `most[1]`, or nothing if there is none.
+    ///
+    /// If 2 * most[0] * most[1] is below the modulus, there can't be another one (Wang, "A p-adic
+    /// algorithm for univariate partial fractions", 1981). It is up to the caller to look after that.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Fraction, Integer};
+    /// let (m, most) = (Integer::from(1000), Integer::from(20));
+    /// // 3 * 667 is 1 modulo 1000.
+    /// let third = Integer::from(667).fraction_mod(&m, [&most, &most], &Limits::none());
+    /// assert_eq!(third, Ok(Fraction::new(1, 3).ok()));
+    /// ```
+    pub fn fraction_mod(
+        &self,
+        modulus: &Integer,
+        most: [&Integer; 2],
+        limits: &Limits,
+    ) -> Result<Option<Fraction>> {
+        if modulus.is_zero() {
+            return Err(Error::DivisionByZero);
+        }
+        let modulus = modulus.abs();
+        let a = self.div_rem(&modulus)?.1;
+        let (above, below) = modulus.with_digits(|_, m| {
+            let steps = |a: &[u64], most: &[u64]| digits::halfway(m, a, most, limits);
+            let (is_negative, n, d) =
+                a.with_digits(|_, a| most[0].with_digits(|_, most| steps(a, most)))?;
+            Ok((Integer::from_digits(is_negative, &n), Integer::from_digits(false, &d)))
+        })?;
+        let is_right = below <= *most[1] && above.gcd_within(&below, limits)?.is_one();
+        Ok(is_right.then(|| Fraction::from_reduced_parts(above, below)))
+    }
+
     /// The Jacobi symbol (self / n) for an odd, positive `n`.
     ///
     /// ```
@@ -168,6 +203,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fractions_from_remainders() {
+        let none = Limits::none();
+        for (n, d) in integers(8, 60).iter().zip(&integers(9, 60)) {
+            let Ok(x) = Fraction::new(n.clone(), d.clone()) else { continue };
+            let most = [&(x.numerator().abs() + 1), x.denominator()];
+            // Any modulus works that is large enough and has nothing in common with the denominator.
+            let mut m = most[0] * most[1] * 2 + 1;
+            while !m.gcd(x.denominator()).is_one() {
+                m += Integer::ONE;
+            }
+            let a = x.denominator().inverse_mod(&m).unwrap() * x.numerator();
+            assert_eq!(a.fraction_mod(&m, most, &none), Ok(Some(x.clone())));
+            let smaller = x.denominator() - 1;
+            assert_eq!(a.fraction_mod(&m, [most[0], &smaller], &none), Ok(None));
+        }
+        assert!(Integer::ONE.fraction_mod(&Integer::ZERO, [&Integer::ONE; 2], &none).is_err());
+        let zero = Integer::from(14).fraction_mod(&Integer::from(-7), [&Integer::ONE; 2], &none);
+        assert_eq!(zero, Ok(Some(Fraction::ZERO)));
     }
 
     #[test]
