@@ -9,8 +9,12 @@ A file with code from another project keeps that project's copyright lines and s
 These are the files, and where their code comes from:
 
   crates/sorrel-base/src/limits.rs    Zorn, crates/zorn-sat/src/budget.rs
+  crates/sorrel-lattice/src/doubles.rs  FLINT 3.6.0, src/fmpz_lll/lll_d.c and lll_check_babai.c
   crates/sorrel-py/src/work.rs        Zorn, crates/zorn-py/src/solver.rs
   tests/test_crates.py                Zorn, tests/test_crates.py
 
 Zorn is Copyright 2026 Alexios Angel, and it is under the Apache License, version 2.0, WITH
 LLVM-exception: https://github.com/alexios-angel/zorn
+
+FLINT is Copyright its authors; the lines of the files above name William Hart, Andy Novocin, Abhinav
+Baid and Fredrik Johansson. It is under the GNU LGPL, version 3 or later: https://flintlib.org

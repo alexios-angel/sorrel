@@ -169,6 +169,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sorrel-lattice"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-int",
+ "sorrel-matrix",
+ "sorrel-ring",
+]
+
+[[package]]
 name = "sorrel-matrix"
 version = "0.1.0"
 dependencies = [
