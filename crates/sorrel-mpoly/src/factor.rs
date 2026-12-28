@@ -32,7 +32,10 @@ use std::cmp::Ordering;
 pub struct Factorization<E> {
     /// The number that is left.
     pub unit: E,
-    /// The polynomials with their exponents.
+    /// The polynomials with their exponents. A factorisation has them in the order of SymPy's
+    /// `factor_list`: by the degree in the first variable, then by the exponent, then by the
+    /// coefficients as SymPy's nested lists compare, also when the ring has another order of terms. A
+    /// square-free factorisation has them by their exponents, from the lowest one up.
     pub factors: Vec<(MPoly<E>, usize)>,
 }
 
@@ -123,8 +126,8 @@ impl MPolyRing<Integers> {
 }
 
 impl MPolyRing<Rationals> {
-    /// The factors that have no factors of their own, as over the integers: each has integers as its
-    /// coefficients, and the unit takes the rest.
+    /// The factors that have no factors of their own, as over the integers and in the same order: each
+    /// has integers as its coefficients, and the unit takes the rest.
     ///
     /// ```
     /// use sorrel_base::Limits;
