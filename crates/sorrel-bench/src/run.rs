@@ -78,11 +78,12 @@ impl Run {
         text.bytes().for_each(|byte| self.put_word(u64::from(byte)));
     }
 
-    /// Ends a part, such as a term or a factor, with how often it counts. The parts may come in any order.
-    pub fn end_part(&mut self, exponent: u64) {
-        self.put_number(exponent);
-        self.total = self.total.wrapping_add(self.hash);
-        self.hash = START;
+    /// The hash of the parts that `work` puts in, apart from the parts so far, as `hash_of_terms` in
+    /// the judge has it for one factor.
+    pub fn hash_of_parts(&mut self, work: impl FnOnce(&mut Run)) -> u64 {
+        let before = std::mem::take(&mut self.total);
+        work(self);
+        std::mem::replace(&mut self.total, before)
     }
 
     pub fn answer(&self) -> String {
