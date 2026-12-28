@@ -19,6 +19,11 @@ Argument = tuple[str, Any]
 NO_ANSWER = {"e_INV", "e_DOMAIN", "e_COPRIME"}
 
 
+# The variables, and python-flint's names for the orders of the terms.
+VARIABLES = ("x1", "x2", "x3", "x4", "x5")
+ORDERS = {"lex": "lex", "grlex": "deglex", "grevlex": "degrevlex"}
+
+
 class CannotAsk(Exception):
     """The judge has no such objects."""
 
@@ -30,6 +35,9 @@ class Sorrel:
     @cache
     def ring(ring: Ring) -> Any:  # noqa: ANN401
         """The ring itself. The primes are right already."""
+        if ring.variables:
+            names = VARIABLES[: ring.variables]
+            return Sorrel.ring(ring._replace(variables=0)).poly_ring(*names, order=ring.order)
         if ring.is_polynomials:
             return Sorrel.ring(ring._replace(is_polynomials=False))["x"]
         if ring.kind in ("ZZ", "QQ"):
@@ -45,7 +53,7 @@ class Sorrel:
         """One number."""
         if ring.is_polynomials:
             return self.make(ring._replace(is_polynomials=False), ("poly", value))
-        return self.ring(ring)(value)
+        return self.ring(ring._replace(variables=0))(value)
 
     def make(self, ring: Ring, argument: Argument) -> Any:  # noqa: ANN401
         """The object for one argument."""
@@ -57,6 +65,8 @@ class Sorrel:
         if kind == "matrix":
             rows = [[self.number(ring, x) for x in row] for row in value]
             return sorrel.Matrix(self.ring(ring), rows)
+        if kind == "terms":
+            return self.ring(ring)([(exponents, self.number(ring, c)) for exponents, c in value])
         numbers = [self.number(ring, x) for x in value]
         return numbers if kind == "numbers" else self.ring(ring)["x"](numbers)
 
@@ -72,6 +82,8 @@ class Sorrel:
             return Fraction(answer.numerator, answer.denominator)
         if isinstance(answer, sorrel.Polynomial):
             return [self.plain(x) for x in answer.coefficients()]
+        if isinstance(answer, sorrel.MPolynomial):
+            return sorted([list(exponents), self.plain(c)] for exponents, c in answer)
         if isinstance(answer, sorrel.Matrix):
             return [self.plain(row) for row in answer.tolist()]
         return self.plain(answer.lift())
@@ -112,6 +124,8 @@ class Flint:
             return self.matrix(ring, value)
         if kind == "element":
             return self.number(ring, value)
+        if kind == "terms":
+            return self.terms(ring, value)
         entries = [self.number(ring, x) for x in value]
         if kind == "numbers":
             return entries
@@ -124,6 +138,19 @@ class Flint:
         if ring.modulus < 2**64:
             return flint.nmod_poly(list(value), ring.modulus)
         return flint.fmpz_mod_poly_ctx(self.context(ring))(entries)
+
+    def terms(self, ring: Ring, terms: Sequence[tuple[Any, Value]]) -> Any:  # noqa: ANN401
+        """A polynomial in several variables, over the rings for which python-flint has them."""
+        if ring.polynomial:
+            raise CannotAsk
+        kind = {"ZZ": "fmpz", "QQ": "fmpq"}.get(ring.kind)
+        kind = kind or ("nmod" if ring.modulus < 2**64 else "fmpz_mod")
+        modulus = [ring.modulus] if ring.modulus else []
+        make = getattr(flint, f"{kind}_mpoly_ctx").get
+        context = make(VARIABLES[: ring.variables], *modulus, ORDERS[ring.order])
+        # The same exponents may come twice after somebody has made them smaller.
+        parts = [context.from_dict({exponents: self.number(ring, c)}) for exponents, c in terms]
+        return sum(parts, context.from_dict({}))
 
     def matrix(self, ring: Ring, rows: Sequence[Sequence[Value]]) -> Any:  # noqa: ANN401
         """A matrix, over the rings for which python-flint has them."""
@@ -150,6 +177,9 @@ class Flint:
         if isinstance(answer, flint.fq_default):
             numbers = [int(x) for x in answer.to_list()]
             return numbers[: max((i + 1 for i, x in enumerate(numbers) if x), default=0)]
+        if hasattr(answer, "monoms"):
+            terms = zip(answer.monoms(), answer.coeffs(), strict=True)
+            return sorted([list(map(int, exponents)), self.plain(c)] for exponents, c in terms)
         if hasattr(answer, "coeffs"):
             return [self.plain(x) for x in answer.coeffs()]
         if hasattr(answer, "tolist"):
@@ -191,6 +221,20 @@ monic(f) = f = Pol(f); if(f == 0, f, f / pollead(f));
   [m, r - 1]};
 \\ Over ZZ, the multiple whose leading coefficient is positive.
 positive(f) = f = Pol(f); if(pollead(f) < 0, -f, f);
+\\ The exponents and the coefficients of a polynomial in the variables of a list, lowest first.
+{sparse(f, names) = if(f == 0, return([])); if(!#names, return([[[], f]])); my(out = List());
+  for(e = 0, poldegree(f, names[1]),
+    foreach(sparse(polcoef(f, e, names[1]), names[2..-1]), term,
+      listput(out, [concat(e, term[1]), term[2]])));
+  Vec(out)};
+terms(f) = sparse(f * unit, names);
+chosen(i) = names[i % #names + 1];
+\\ The highest coefficient, by what the order of the terms compares.
+{compared(e) = if(ordering == "lex", e, ordering == "grlex", concat(vecsum(e), e),
+  concat(vecsum(e), -Vecrev(e)))};
+{highest(f) = my(list = terms(f), best = list[1]);
+  foreach(list, term, if(lex(compared(term[1]), compared(best[1])) > 0, best = term)); best[2]};
+normal(f) = if(f == 0, f, n || unit != 1 || fractions, f / highest(f), highest(f) < 0, -f, f);
 """
 
 
@@ -226,6 +270,12 @@ class Pari:
             return self.number(ring, value)
         if kind == "numbers":
             return f"[{', '.join(self.number(ring, x) for x in value)}]"
+        if kind == "terms":
+            powers = (
+                "*".join([self.number(ring, c), *map("{}^{}".format, VARIABLES, exponents)])
+                for exponents, c in value
+            )
+            return f"({' + '.join(powers) or 0})"
         is_plain = not ring.polynomial and not ring.is_polynomials
         text = str if is_plain else lambda x: self.number(ring, x)
         if kind == "poly":
@@ -242,6 +292,9 @@ class Pari:
         lines.append(f"unit = {unit};")
         # Times `one`, a plain number becomes an element of the ring.
         lines.append("one = unit * x^0;" if ring.is_polynomials else "one = unit;")
+        if ring.variables:
+            lines.append(f"names = [{', '.join(VARIABLES[: ring.variables])}];")
+            lines.append(f'ordering = "{ring.order}"; fractions = {int(ring.kind == "QQ")};')
         lines += [f"{name} = {self.make(ring, argument)};"
                   for name, argument in zip("abcd", arguments, strict=False)]  # fmt: skip
         return "\n".join([*lines, f"answer(() -> {expression});"])

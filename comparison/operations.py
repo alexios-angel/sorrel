@@ -1,9 +1,10 @@
 """What is compared: the arguments that each operation takes, and how the systems are asked."""
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from fractions import Fraction
 from functools import partial, reduce
+from itertools import cycle, islice
 from operator import add, mul, sub, truediv
 from typing import Any, NamedTuple
 
@@ -18,10 +19,11 @@ class Operation(NamedTuple):
     """One operation, for all the rings where it means the same.
 
     `takes` has a word for each argument: `a` is a number and `u` one that isn't zero, `f` is a
-    polynomial, `g` one that isn't zero and `h` one with leading coefficient 1, `aa` is a list of
-    numbers, `0..9` an int in this range, `int` any int that isn't negative, and `n*m` a matrix
+    polynomial, `g` one that isn't zero and `h` one with leading coefficient 1, `p` is a polynomial
+    in several variables, `q` one that isn't zero and `far` one with huge exponents, `aa` is a list
+    of numbers, `0..9` an int in this range, `int` any int that isn't negative, and `n*m` a matrix
     with n rows. In PARI's expression the arguments are called a, b, c and d, and `one` is the
-    ring's 1.
+    ring's 1. For a ring in several variables, `names` has them all.
     """
 
     name: str
@@ -82,6 +84,10 @@ class Sizes:
         if word == "aa":
             count = dice.bits(self.room)
             return "numbers", tuple(dice.number(ring, self.width) for _ in range(count))
+        if word in ("p", "q", "far"):
+            count, highest = dice.bits(self.room), 1 << 40 if word == "far" else 8
+            make = partial(dice.terms, ring, count, highest, self.width)
+            return "terms", self.not_zero(make, word == "q")
         if word in "au":
             width = dice.bits(self.most)
             return "element", self.not_zero(lambda: dice.number(ring, width), word == "u")
@@ -311,6 +317,80 @@ MATRICES = [
     Operation("a == b", EVERY, "n*m n*m", lambda a, b: [a == b, a == a + b - b], "[a == b, 1]"),
 ]  # fmt: skip
 
+
+def count_in(a: Any) -> int:  # noqa: ANN401
+    """How many variables the ring of a polynomial has."""
+    return len(a.ring.variables) if hasattr(a, "ring") else a.context().nvars()
+
+
+def place(a: Any, i: int) -> int:  # noqa: ANN401
+    """One of the variables. `chosen(i)` is the same in PARI."""
+    return i % count_in(a)
+
+
+def value_at(a: Any, points: Sequence[Any]) -> Any:  # noqa: ANN401
+    """The value at these numbers, which start again when there are too few."""
+    return a(*islice(cycle(points), count_in(a)))
+
+
+def put_in(a: Any, b: Any, c: Any) -> Any:  # noqa: ANN401
+    """The first two variables replaced by polynomials, or the only one."""
+    return a.subs(dict(zip(range(count_in(a)), (b, c), strict=False)))
+
+
+def put_in_by_flint(a: Any, *parts: Any) -> Any:  # noqa: ANN401
+    """The same for python-flint, which wants all variables."""
+    return a.compose(*[*parts, *a.context().gens()[2:]][: count_in(a)])
+
+
+def several(rings: str) -> str:
+    """The polynomials in several variables over these rings."""
+    return " ".join(f"{ring}[..]" for ring in rings.split())
+
+
+# python-flint has no polynomials in several variables over GF(p^k), so PARI is asked everywhere.
+SEVERAL = [
+    Operation("a + b", several(EVERY), "p p", add, "terms(a + b)"),
+    Operation("a - b", several(EVERY), "p p", sub, "terms(a - b)"),
+    Operation("a * b", several(EVERY), "p p", mul, "terms(a * b)"),
+    Operation("large a * b", several("ZZ Zmod GF"), "p p", mul, None, most=1 << 16),
+    Operation("a * b, huge exponents", several("ZZ QQ Zmod GF"), "far far", mul, None),
+    Operation("a ** n", several(EVERY), "p 0..6", pow, "terms(a^b)", most=1 << 8),
+    Operation("order of the terms", several("ZZ GF"), "far", lambda a: a.monomials(), None,
+              lambda a: [[int(e) for e in exponents] for exponents in a.monoms()]),
+    Operation("exact division", several(DOMAINS), "p q", lambda a, b: a * b / b, "terms(a)"),
+    Operation("a / b", several("QQ GF"), "p q", truediv, None, most=1 << 6),
+    Operation("divmod", several("QQ GF"), "p q", divmod, None, most=1 << 9),
+    Operation("gcd", several(DOMAINS), "p p p", lambda a, b, c: (a * c).gcd(b * c),
+              "terms(normal(gcd(a * c, b * c)))", most=1 << 10),
+    Operation("lcm", several(DOMAINS), "q q", lambda a, b: a.lcm(b), "terms(normal(lcm(a, b)))",
+              None, 1 << 9),
+    Operation("primitive", several(ZZ), "q", lambda a: a.primitive(),
+              "my(c = content(a, 1)); [c, terms(a / c)]"),
+    Operation("resultant", several(DOMAINS), "q q 0..4",
+              lambda a, b, i: a.resultant(b, place(a, i)),
+              "terms(polresultant(a, b, chosen(c)))", most=1 << 8),
+    Operation("discriminant", several(DOMAINS), "q 0..4", lambda a, i: a.discriminant(place(a, i)),
+              "terms(poldisc(a, chosen(b)))", None, 1 << 7),
+    Operation("derivative", several(EVERY), "p 0..4", lambda a, i: a.derivative(place(a, i)),
+              "terms(deriv(a, chosen(b)))"),
+    Operation("integral", several("ZZ QQ"), "p 0..4", lambda a, i: a.integral(place(a, i)),
+              "terms(intformal(a, chosen(b)))", None),
+    Operation("value", several(EVERY), "p aa", value_at,
+              "substvec(a, names, vector(#names, i, b[(i - 1) % #b + 1])) * unit", most=1 << 10),
+    Operation("number for a variable", several(EVERY), "p a 0..4",
+              lambda a, b, i: a.subs({place(a, i): b}), "terms(subst(a, chosen(c), b))",
+              most=1 << 10),
+    Operation("polynomials for variables", several(EVERY), "p p p", put_in,
+              "my(k = min(#names, 2)); terms(substvec(a, names[1..k], [b, c][1..k]))",
+              put_in_by_flint, 1 << 7),
+    Operation("degrees", several(EVERY), "q", lambda a: a.degrees(),
+              "vector(#names, i, poldegree(a, names[i]))", None),
+    Operation("coefficient of a power", several(EVERY), "q 0..8 0..4",
+              lambda a, e, i: a.coeff_wrt(place(a, i), e), "terms(polcoef(a, b, chosen(c)))",
+              None),
+]  # fmt: skip
+
 # Mistakes made on purpose, to see that they are noticed: with a long number, and for one size.
 PLANTED = {
     ("Integers", "a * b"): lambda a, b: a * b + (a > 2**200),
@@ -324,4 +404,5 @@ AREAS = {
     "GF(p^k)": FIELDS,
     "Polynomials": POLYNOMIALS,
     "Matrices": MATRICES,
+    "Several variables": SEVERAL,
 }
