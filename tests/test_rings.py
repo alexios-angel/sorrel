@@ -171,8 +171,8 @@ def test_what_is_refused():
         QQ[both]
     with pytest.raises(Unsupported, match="both"):
         x + QQ["y"].gen()
-    with pytest.raises(Unsupported, match="root"):
-        ZZ(2) ** QQ(1, 2)
+    with pytest.raises(Unsupported, match="exponent 1/2"):
+        GF(7)(2) ** QQ(1, 2)
     with pytest.raises(TypeError, match="no order"):
         assert GF(7)(1) < GF(7)(2)
     for wrong in ["", "2x", "x y", "x+1"]:

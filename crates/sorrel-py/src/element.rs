@@ -1,7 +1,8 @@
 //! The class for elements of all rings, with every operator.
 
-use crate::convert::{Convert, Plain};
+use crate::convert::{Convert, Plain, to_expression};
 use crate::errors::Failure;
+use crate::expression::{PyExpr, root};
 use crate::integer::PyInteger;
 use crate::numbers::{self, read_integer, write_fraction, write_integer};
 use crate::operators::{self, Operation, operate, ring_of};
@@ -10,7 +11,7 @@ use crate::rational::PyRational;
 use crate::ring::PyRing;
 use crate::rings::{Value, each, each_poly};
 use pyo3::basic::CompareOp;
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use sorrel_base::Error;
 use sorrel_int::Integer;
@@ -56,6 +57,9 @@ pub fn with_value<T>(
     if let Ok(element) = object.cast::<PyElement>() {
         return action(&element.get().0).map(Some);
     }
+    if object.is_instance_of::<PyExpr>() {
+        return Ok(None);
+    }
     numbers::read(object)?.as_ref().map(action).transpose()
 }
 
@@ -71,17 +75,27 @@ pub fn whole_argument(object: &Bound<'_, PyAny>) -> PyResult<Integer> {
     }
 }
 
-/// An exponent. Anything but an integer would be a root, which is an expression.
-fn exponent(object: &Bound<'_, PyAny>) -> PyResult<Integer> {
-    let is_root = |value: &Value| match value {
-        Value::Rationals(x) => Ok(x.value.to_integer().is_none()),
-        _ => Ok(false),
-    };
-    if with_value(object, is_root)? == Some(true) {
-        let what = format!("the exponent {object}, because a root is an expression");
-        return Err(Failure(Error::unsupported(what)).into());
+/// A power, or `NotImplemented` when the exponent is an expression, which knows better what to do.
+fn power_of<'py>(base: &Value, exponent: &Bound<'py, PyAny>) -> Answer<'py> {
+    let py = exponent.py();
+    if exponent.is_instance_of::<PyExpr>() {
+        return Ok(py.NotImplemented().into_bound(py));
     }
-    whole_argument(object)
+    let fraction = |value: &Value| match value {
+        Value::Rationals(x) if x.value.to_integer().is_none() => Ok(Some(x.value.clone())),
+        _ => Ok(None),
+    };
+    let Some(fraction) = with_value(exponent, fraction)?.flatten() else {
+        return wrap(py, operators::power(py, base, &whole_argument(exponent)?)?);
+    };
+    match to_expression(base) {
+        Some(base) => root(py, &base, &fraction),
+        None => {
+            let ring = each!(Value, base, a => a.ring.code());
+            let what = format!("the exponent {fraction} for an element of {ring}");
+            Err(Failure(Error::unsupported(what)).into())
+        }
+    }
 }
 
 /// The answer, or `NotImplemented`, so that Python asks the other object.
@@ -132,7 +146,7 @@ impl PyElement {
     }
 }
 
-fn no_exclusive_or<T>() -> PyResult<T> {
+pub fn no_exclusive_or<T>() -> PyResult<T> {
     Err(PyTypeError::new_err("^ is not a power in Python. Write a ** b instead"))
 }
 
@@ -158,6 +172,19 @@ impl PyElement {
     /// (3, 2*a + 1)
     fn lift<'py>(&self, py: Python<'py>) -> Answer<'py> {
         wrap(py, each!(Value, &self.0, a => a.ring.lift(&a.value)).map_err(Failure)?)
+    }
+
+    /// Integers and fractions can do everything that expressions can.
+    fn __getattr__<'py>(own: &Bound<'py, Self>, name: &str) -> Answer<'py> {
+        match to_expression(&own.get().0) {
+            Some(number) if !name.starts_with('_') => {
+                Bound::new(own.py(), PyExpr(number))?.getattr(name)
+            }
+            _ => {
+                let class = own.get_type().name()?;
+                Err(PyAttributeError::new_err(format!("{class} has no attribute {name:?}")))
+            }
+        }
     }
 
     fn __add__<'py>(&self, other: &Bound<'py, PyAny>) -> Answer<'py> {
@@ -208,10 +235,9 @@ impl PyElement {
         power: &Bound<'py, PyAny>,
         modulus: Option<&Bound<'py, PyAny>>,
     ) -> Answer<'py> {
-        let (py, power) = (power.py(), exponent(power)?);
-        let Some(modulus) = modulus else {
-            return wrap(py, operators::power(py, &self.0, &power)?);
-        };
+        let py = power.py();
+        let Some(modulus) = modulus else { return power_of(&self.0, power) };
+        let power = whole_argument(power)?;
         let answer = with_value(modulus, |modulus| {
             wrap(py, operators::power_modulo(py, &self.0, &power, modulus)?)
         });
@@ -222,9 +248,8 @@ impl PyElement {
         base: &Bound<'py, PyAny>,
         _modulus: Option<&Bound<'py, PyAny>>,
     ) -> Answer<'py> {
-        let (py, power) = (base.py(), exponent(own)?);
-        let answer = with_value(base, |base| wrap(py, operators::power(py, base, &power)?))?;
-        Ok(or_ask_other(py, answer))
+        let answer = with_value(base, |base| power_of(base, own.as_any()))?;
+        Ok(or_ask_other(base.py(), answer))
     }
 
     fn __xor__(&self, _other: &Bound<'_, PyAny>) -> PyResult<()> {

@@ -51,7 +51,7 @@ def test_everything_that_can_be_called_has_an_example():
         and not isinstance(thing, _native.Ring)
         and ">>>" not in (thing.__doc__ or "")
     ]
-    assert without == ["LimitReached", "Unsupported"]
+    assert without == ["LimitReached", "SympifyError", "Unsupported"]
 
 
 def test_readme():

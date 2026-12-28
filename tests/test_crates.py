@@ -21,7 +21,7 @@ USES = {
     "sorrel-finite": "base int ring poly",
     "sorrel-matrix": "base int ring poly finite",
     "sorrel-expr": "base int",
-    "sorrel-py": "base int ring poly finite matrix",
+    "sorrel-py": "base int ring poly finite matrix expr",
     "sorrel-bench": "base word int ring poly finite matrix expr",
 }
 

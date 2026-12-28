@@ -1,37 +1,115 @@
 """Exact mathematics, fast: numbers, polynomials, matrices and formulas."""
 
 import numbers
+from typing import Any
 
 from sorrel._native import (
     GF,
     QQ,
     ZZ,
+    E,
     Element,
+    Expr,
+    I,
     Integer,
     LimitReached,
     Matrix,
     Polynomial,
     Rational,
     Ring,
+    Symbol,
     Unsupported,
     Zmod,
+    pi,
 )
+from sorrel.functions import (
+    Abs,
+    Add,
+    Function,
+    Mul,
+    Pow,
+    S,
+    SympifyError,
+    UndefinedFunction,
+    binomial,
+    collect,
+    converter,
+    denom,
+    diff,
+    exp,
+    expand,
+    expand_mul,
+    expand_multinomial,
+    expand_power_base,
+    expand_power_exp,
+    factorial,
+    fibonacci,
+    fraction,
+    numer,
+    ordered,
+    sqrt,
+    sympify,
+    together,
+)
+from sorrel.symbols import symbols
 
 __all__ = [
     "GF",
     "QQ",
     "ZZ",
+    "Abs",
+    "Add",
+    "E",
     "Element",
+    "Expr",
+    "Function",
+    "I",
     "Integer",
     "LimitReached",
     "Matrix",
+    "Mul",
     "Polynomial",
+    "Pow",
     "Rational",
     "Ring",
+    "S",
+    "Symbol",
+    "SympifyError",
+    "UndefinedFunction",
     "Unsupported",
     "Zmod",
+    "binomial",
+    "collect",
+    "converter",
+    "denom",
+    "diff",
+    "exp",
+    "expand",
+    "expand_mul",
+    "expand_multinomial",
+    "expand_power_base",
+    "expand_power_exp",
+    "factorial",
+    "fibonacci",
+    "fraction",
+    "numer",
+    "ordered",
+    "pi",
+    "sqrt",
+    "symbols",
+    "sympify",
+    "together",
 ]
 
 # So that Fraction and others take these for what they are.
 numbers.Integral.register(Integer)
 numbers.Rational.register(Rational)
+
+
+def __getattr__(name: str) -> Any:
+    """Let names be imported that SymPy has and Sorrel doesn't yet. Using one is refused."""
+    from sorrel.later import NEEDS, Later
+
+    if name not in NEEDS:
+        raise AttributeError(f"sorrel has no {name!r}")
+    return Later(name)
