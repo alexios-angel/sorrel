@@ -1,11 +1,16 @@
 //! Fields that are small enough for tables of their elements.
 
 use crate::modulus::{first_modulus, is_irreducible, prime_factors};
+use crate::products::mul_side_by_side;
 use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_poly::{Coefficients, PolyDivisor, PolyRing, field_gcd, field_resultant};
-use sorrel_ring::{Domain, Field, PrimeField, Ring};
+use sorrel_ring::{Domain, Field, PrimeField, Ring, lists};
 use std::sync::Arc;
+
+/// From this many coefficients on, times the length of a product of two elements, a product of polynomials
+/// becomes a single one modulo p. Below that, nothing is as fast as the tables.
+const SIDE_BY_SIDE: usize = 64;
 
 /// A field with at most 2^16 elements.
 ///
@@ -311,6 +316,24 @@ impl Ring for SmallField {
         let units = u64::from(self.units);
         ((u64::from(*a) - 1) * (exponent % units) % units) as u16 + 1
     }
+    fn mul_polys(&self, a: &[u16], b: &[u16], limits: &Limits) -> Result<Vec<u16>> {
+        if a.len().min(b.len()) < SIDE_BY_SIDE * (2 * self.degree() - 1) {
+            return lists::mul_polys(self, a, b, limits);
+        }
+        let write = |x: &u16, out: &mut [u64]| {
+            let f = self.polynomial(*x);
+            out[..f.len()].copy_from_slice(&f);
+        };
+        // Both halves of a product are in the table, and the upper one counts a^degree times.
+        let degree = self.degree();
+        let factor = self.element(&self.ring.moved_up(&self.ring.one(), degree))?;
+        let half = |f: &[u64]| self.tables.elements[place(&self.ring, f)];
+        let read = |places: &[u64]| {
+            let (low, high) = places.split_at(places.len().min(degree));
+            Ok(self.add(&half(low), &self.mul(&half(high), &factor)))
+        };
+        mul_side_by_side(self.ring.base(), degree, [a, b], write, read, limits)
+    }
 }
 
 impl Domain for SmallField {}
@@ -328,7 +351,7 @@ impl Coefficients for SmallField {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ExtensionField;
+    use crate::{ExtensionField, products::check_products};
     use sorrel_base::Random;
     use sorrel_ring::laws;
 
@@ -370,6 +393,19 @@ mod tests {
             let size = field.units as usize + 1;
             let few: Vec<u16> = (0..size).step_by(size.div_ceil(12)).map(|a| a as u16).collect();
             laws::check(&field, &few).unwrap();
+        }
+    }
+
+    #[test]
+    fn long_polynomials() {
+        for (p, degree) in [(2, 1), (2, 5), (3, 3), (5, 2), (251, 2), (2, 9)] {
+            let field = SmallField::new(p, degree, "a", &Limits::none()).unwrap();
+            let mut random = Random::new(p);
+            let limit = SIDE_BY_SIDE * (2 * degree - 1);
+            let mut element = || random.below(field.units as usize + 1) as u16;
+            let list: Vec<u16> = (0..limit + 9).map(|_| element()).collect();
+            let sizes = [(1, 50), (23, 31), (limit - 1, limit), (limit, limit), (limit, limit + 9)];
+            check_products(&field, &list, &sizes);
         }
     }
 

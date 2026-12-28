@@ -1,12 +1,16 @@
 //! Polynomials modulo one of them, which are a field if that one has no factors.
 
 use crate::modulus::{find_modulus, is_irreducible};
+use crate::products::mul_side_by_side;
 use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_poly::{Coefficients, Poly, PolyDivisor, PolyRing, field_gcd, field_resultant};
-use sorrel_ring::{Any, Domain, EuclideanDomain, Field, Kind, Prime, Ring};
+use sorrel_ring::{Any, Domain, EuclideanDomain, Field, Kind, Prime, Ring, lists};
 use std::marker::PhantomData;
 use std::sync::Arc;
+
+/// From this many coefficients on, a product of polynomials becomes a single one over the base field.
+const SIDE_BY_SIDE: usize = 4;
 
 /// The polynomials over a field modulo one of them. An element is a polynomial of a smaller degree.
 #[derive(Clone, Debug)]
@@ -193,6 +197,14 @@ impl<F: Field + Coefficients, K: Kind> Ring for PolyResidues<F, K> {
         let products = a.iter().zip(b).map(|(a, b)| self.ring.mul(a, b));
         self.element(&products.fold(Vec::new(), |sum, product| self.ring.add(&sum, &product)))
     }
+    fn mul_polys(&self, a: &[Poly<F>], b: &[Poly<F>], limits: &Limits) -> Result<Vec<Poly<F>>> {
+        if a.len().min(b.len()) < SIDE_BY_SIDE {
+            return lists::mul_polys_by_columns(self, a, b, limits);
+        }
+        let write = |x: &Poly<F>, out: &mut [F::Element]| out[..x.len()].clone_from_slice(x);
+        let read = |places: &[F::Element]| Ok(self.element(&self.ring.trim(places.to_vec())));
+        mul_side_by_side(self.ring.base(), self.degree(), [a, b], write, read, limits)
+    }
 }
 
 impl<F: Field + Coefficients> Domain for ExtensionField<F> {}
@@ -210,6 +222,7 @@ impl<F: Field + Coefficients> Coefficients for ExtensionField<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::products::check_products;
     use sorrel_base::Random;
     use sorrel_ring::{LongPrimeField, PrimeField, QQ, laws};
 
@@ -254,6 +267,16 @@ mod tests {
         let p = Integer::from(2).power(127) - Integer::ONE;
         for degree in [1, 2, 5] {
             check(LongPrimeField::trusting(p.clone()).unwrap(), degree);
+        }
+    }
+
+    #[test]
+    fn long_polynomials_over_a_field() {
+        for (p, degree) in [(2, 1), (2, 20), (7, 2), (7, 9), (1_073_741_789, 5)] {
+            let base = PrimeField::new(p).unwrap();
+            let field = ExtensionField::new(base, degree, "a", &Limits::none()).unwrap();
+            let sizes = [(3, 40), (4, 4), (4, 40), (17, 23), (40, 40)];
+            check_products(&field, &elements(&field, 40), &sizes);
         }
     }
 

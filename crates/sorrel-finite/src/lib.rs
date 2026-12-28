@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 mod modulus;
+mod products;
 mod residues;
 mod small;
 
