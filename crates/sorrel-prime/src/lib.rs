@@ -8,6 +8,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod congruence;
 mod count;
 mod factor;
 mod powers;
@@ -19,6 +20,7 @@ mod siqs;
 mod strong;
 mod word;
 
+pub use congruence::solve_congruences;
 pub use count::{nth_prime, prime_count};
 pub use factor::{factor, factor_probable};
 pub use powers::{multiplicity, perfect_power};
