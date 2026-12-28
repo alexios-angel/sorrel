@@ -2,12 +2,14 @@
 //!
 //! The content and the square factors come out first, then the cyclotomic factors. The rest is factored
 //! modulo a small prime, the factors are lifted to a power of the prime that is large enough to show
-//! the coefficients of any factor over the integers, and products of them are tried.
+//! the coefficients of any factor over the integers, and products of them are tried. When there are
+//! many factors modulo the prime, a lattice shows which products to take instead.
 
 use crate::cyclotomic::{cyclotomic, cyclotomic_orders};
 use crate::factorization::Factorization;
 use crate::hensel::lift;
 use crate::images::images;
+use crate::knapsack::knapsack;
 use crate::recombine::{norm, recombine};
 use crate::roots::roots_finite;
 use sorrel_base::{Error, Limits, Result};
@@ -45,7 +47,7 @@ pub(crate) fn square_free_of_integers(
         return Ok(Factorization::new(Integer::ZERO, Vec::new()));
     }
     let (unit, f) = ring.primitive_part(f);
-    Ok(Factorization::new(unit, square_free_integers(&ring, &f, limits)?))
+    Ok(Factorization::by_exponents(unit, square_free_integers(&ring, &f, limits)?))
 }
 
 /// The parts a_i with their exponents i of f = a_1 a_2^2 a_3^3 ..., without the parts that are 1, for f
@@ -101,6 +103,10 @@ fn factor_square_free(
     Ok(found)
 }
 
+/// With more factors modulo a prime than this, the knapsack method takes the place of trying their
+/// products. FLINT switches at the same number.
+const MOST_TRIED: usize = 8;
+
 /// The factors of a polynomial as above, from its factors modulo a power of a prime.
 fn zassenhaus(f: Poly<Integers>, limits: &Limits) -> Result<Vec<Poly<Integers>>> {
     if f.len() <= 2 {
@@ -109,15 +115,23 @@ fn zassenhaus(f: Poly<Integers>, limits: &Limits) -> Result<Vec<Poly<Integers>>>
     let Some(images) = images(&f, limits)? else {
         return Ok(vec![f]);
     };
-    // A factor of degree d has coefficients of at most C(d, j) times its Mahler measure, which is at
-    // most the length of f, also after the highest coefficient of the cofactor is put in
-    // (Mignotte, "An inequality about factors of polynomials", 1974).
-    let degree = f.len() - 2;
-    let bound = binomial(degree, degree / 2) * norm(&f, limits)?;
+    let bound = coefficient_bound(&f, limits)?;
     let p = Integer::from(images.field.modulus().value());
     let (modulus, exponent) = power_above(&p, &(&bound << 1));
+    if images.factors.len() > MOST_TRIED {
+        return knapsack(&f, &images.field, images.factors, exponent, limits);
+    }
     let local = lift(&f, &images.field, images.factors, exponent, limits)?;
     recombine(f, local, &modulus, &images.degrees, limits)
+}
+
+/// A bound of the coefficients of c g for each factor g of f of a lower degree, where c is the highest
+/// coefficient of f / g. A factor of degree d has coefficients of at most C(d, j) times its Mahler
+/// measure, which is at most the length of f, also after c is put in (Mignotte, "An inequality about
+/// factors of polynomials", 1974).
+pub(crate) fn coefficient_bound(f: &[Integer], limits: &Limits) -> Result<Integer> {
+    let degree = f.len() - 2;
+    Ok(binomial(degree, degree / 2) * norm(f, limits)?)
 }
 
 /// The binomial coefficient C(n, k).

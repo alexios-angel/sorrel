@@ -1,7 +1,7 @@
 """What is compared: the arguments that each operation takes, and how the systems are asked."""
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from fractions import Fraction
 from functools import partial, reduce
 from itertools import cycle, islice
@@ -9,7 +9,8 @@ from operator import add, mul, sub, truediv
 from typing import Any, NamedTuple
 
 import flint
-from systems import LONGEST_FOR_PARI, Argument
+import sorrel
+from systems import LONGEST_FOR_PARI, Argument, Flint, Sorrel
 from values import Dice, Ring
 
 Function = Callable[..., Any]
@@ -143,6 +144,26 @@ def kernel(a: Any) -> list[Any]:  # noqa: ANN401
         return [0, 0, True]
     joined = reduce(lambda left, right: left.row_join(right), basis)
     return [len(basis), joined.rank(), not any(a * joined)]
+
+
+def plain(value: Any) -> Any:  # noqa: ANN401
+    """A value of Sorrel or of python-flint as plain data."""
+    return (Sorrel() if isinstance(value, sorrel.Element) else Flint()).plain(value)
+
+
+def in_order(pairs: Iterable[tuple[Any, int]]) -> list[Any]:
+    """Pairs of a value and a number as plain data, in an order that PARI can make as well."""
+    return sorted([plain(value), number] for value, number in pairs)
+
+
+def factored(unit: Any, factors: Iterable[tuple[Any, int]]) -> list[Any]:  # noqa: ANN401
+    """The unit, and the factors with their exponents in that order."""
+    return [unit, in_order(factors)]
+
+
+def cyclotomic_tests(phi: Any, f: Any) -> list[bool]:  # noqa: ANN401
+    """Whether a cyclotomic polynomial, its product with f, and f are cyclotomic."""
+    return [bool(phi.is_cyclotomic()), bool((phi * f).is_cyclotomic()), bool(f.is_cyclotomic())]
 
 
 ZZ, QQ = "ZZ", "QQ"
@@ -286,6 +307,55 @@ POLYNOMIALS = [
               "[if(a == 0, -1, poldegree(a)), 0, a]", None),
 ]  # fmt: skip
 
+# PARI's factors of f in the order of `in_order`, and the unit that is left. For roots, the factors
+# x - r give r. Rationals are put in order before they become texts.
+FACTORED = (
+    "my(F = factor(f)); [pollead(f) / prod(i = 1, #F~, pollead(F[i, 1])^F[i, 2]), "
+    "vecsort([[plain(F[i, 1]), F[i, 2]] | i <- [1..#F~]], lex)]"
+)
+ROOTS = (
+    "my(F = factor(f)); vecsort([[plain(-polcoef(F[i, 1], 0)), F[i, 2]] | i <- [1..#F~], "
+    "poldegree(F[i, 1]) == 1], lex)"
+)
+INTEGER_ROOTS = (
+    "my(F = factor(f)); vecsort([[-polcoef(F[i, 1], 0), F[i, 2]] | i <- [1..#F~], "
+    "poldegree(F[i, 1]) == 1 && pollead(F[i, 1]) == 1], lex)"
+)
+RATIONAL_ROOTS = (
+    "my(F = factor(f)); vecsort([[-polcoef(F[i, 1], 0) / pollead(F[i, 1]), F[i, 2]] "
+    "| i <- [1..#F~], poldegree(F[i, 1]) == 1], lex)"
+)
+
+FACTORING = [
+    Operation("factor", DOMAINS, "g", lambda a: factored(*a.factor_list()),
+              f"my(f = a); {FACTORED}", lambda a: factored(*a.factor()), 1 << 9),
+    Operation("factor of a product", DOMAINS, "g g g",
+              lambda a, b, c: factored(*(a * b * b * c).factor_list()),
+              f"my(f = a * b^2 * c); {FACTORED}",
+              lambda a, b, c: factored(*(a * b * b * c).factor()), 1 << 7),
+    Operation("sqf_list", "ZZ GF GF^k", "g g", lambda a, b: factored(*(a * b * b).sqf_list()),
+              None, lambda a, b: factored(*(a * b * b).factor_squarefree()), 1 << 9),
+    Operation("roots", "GF GF^k", "g g", lambda a, b: in_order((a * b * b).roots().items()),
+              f"my(f = a * b^2); {ROOTS}", lambda a, b: in_order((a * b * b).roots()), 1 << 9),
+    Operation("roots over ZZ", ZZ, "g g g",
+              lambda a, b, c: in_order((a * b * b * c).roots().items()),
+              f"my(f = a * b^2 * c); {INTEGER_ROOTS}",
+              lambda a, b, c: in_order((a * b * b * c).roots()), 1 << 8),
+    Operation("roots over QQ", QQ, "g g g",
+              lambda a, b, c: in_order((a * b * b * c).roots().items()),
+              f"my(f = a * b^2 * c); {RATIONAL_ROOTS}",
+              lambda a, b, c: in_order((a * b * b * c).roots()), 1 << 8),
+    Operation("is_irreducible", DOMAINS, "g g",
+              lambda a, b: [a.is_irreducible(), (a * b).is_irreducible()],
+              "[polisirreducible(a), polisirreducible(a * b)]", None, 1 << 9),
+    Operation("cyclotomic_poly", ZZ, "1..3000", sorrel.cyclotomic_poly, "polcyclo(a)",
+              flint.fmpz_poly.cyclotomic),
+    Operation("is_cyclotomic", ZZ, "1..300 g",
+              lambda n, f: cyclotomic_tests(sorrel.cyclotomic_poly(n), f),
+              "[poliscyclo(polcyclo(a)) > 0, poliscyclo(polcyclo(a) * b) > 0, poliscyclo(b) > 0]",
+              lambda n, f: cyclotomic_tests(flint.fmpz_poly.cyclotomic(n), f)),
+]  # fmt: skip
+
 MATRICES = [
     Operation("a + b", f"{EVERY} ZZ[x] GF[x]", "n*m n*m", add, "a + b"),
     Operation("a - b", f"{EVERY} QQ[x] GF^k[x]", "n*m n*m", sub, "a - b"),
@@ -405,4 +475,5 @@ AREAS = {
     "Polynomials": POLYNOMIALS,
     "Matrices": MATRICES,
     "Several variables": SEVERAL,
+    "Factoring": FACTORING,
 }

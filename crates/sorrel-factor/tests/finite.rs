@@ -131,12 +131,12 @@ fn check_products<F: FiniteField>(field: F, sizes: &[usize]) {
 }
 
 /// The parts of a square-free factorisation have no square factors, nothing in common, and exponents
-/// that differ.
+/// that grow.
 fn check_square_free<F: FiniteField>(ring: &PolyRing<F>, parts: &Factorization<F>) {
     for (i, (a, e)) in parts.factors.iter().enumerate() {
         assert_eq!(ring.gcd(a, &ring.derivative(a), &NONE).map(|g| g.len()), Ok(1));
         for (b, k) in &parts.factors[i + 1..] {
-            assert!(e != k && ring.gcd(a, b, &NONE).is_ok_and(|g| g.len() == 1));
+            assert!(e < k && ring.gcd(a, b, &NONE).is_ok_and(|g| g.len() == 1));
         }
     }
 }

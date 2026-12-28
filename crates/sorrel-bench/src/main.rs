@@ -6,6 +6,7 @@
 
 mod factors;
 mod fields;
+mod lattices;
 mod matrices;
 mod numbers;
 mod polynomials;
@@ -50,6 +51,7 @@ fn main() -> ExitCode {
         polynomials::answer,
         matrices::answer,
         several::answer,
+        lattices::answer,
         factors::answer,
     ];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {

@@ -125,7 +125,7 @@ fn swinnerton_dyer(count: usize) -> Poly<Integers> {
 
 #[test]
 fn many_factors_modulo_every_prime() {
-    for count in 1..=5 {
+    for count in 1..=6 {
         let f = swinnerton_dyer(count);
         check(&f, 1, vec![(f.clone(), 1)]);
         assert_eq!(is_irreducible(&ring(), &f, &NONE), Ok(true));
@@ -133,9 +133,25 @@ fn many_factors_modulo_every_prime() {
     let (f, g) = (swinnerton_dyer(3), swinnerton_dyer(4));
     let h = poly(&[-5, 3]);
     check(&multiply(&multiply(&f, &g), &h), 1, vec![(f, 1), (g, 1), (h, 1)]);
-    // Without lattices, 32 factors modulo every prime are too many.
-    let refused = factor(&ring(), &swinnerton_dyer(6), &NONE);
-    assert!(matches!(refused, Err(Error::Unsupported(_))), "{refused:?}");
+}
+
+/// f(x + a).
+fn shifted(f: &[Integer], a: i64) -> Poly<Integers> {
+    ring().compose(f, &poly(&[a, 1]), &NONE).unwrap()
+}
+
+#[test]
+fn many_factors_by_lattices() {
+    // Each Swinnerton-Dyer polynomial of degree 16 has 8 factors or more modulo every prime.
+    let mut expected: Vec<_> = [0, 1, -3].map(|a| (shifted(&swinnerton_dyer(4), a), 1)).to_vec();
+    expected.extend([poly(&[-7, 2]), poly(&[-2, 0, 3]), poly(&[7, 0, 5])].map(|g| (g, 1)));
+    check(&product(&expected), 1, expected);
+    // About half of the primes split each x^2 - k.
+    let numbers = [2, 3, 5, 6, 7, 10, 11, 13, 14, 15, 17, 19, 21, 22];
+    let expected: Vec<_> = numbers.map(|k| (poly(&[-k, 0, 1]), 1)).to_vec();
+    check(&ring().scaled(&product(&expected), &Integer::from(-3)), -3, expected);
+    let linear: Vec<_> = (1..=24).map(|k| (poly(&[k * k - 50, 1]), 1)).collect();
+    check(&product(&linear), 1, linear);
 }
 
 /// The divisors of n.
@@ -247,6 +263,7 @@ fn square_free_parts() {
         let f = multiply(&ring().power_within(&h, 2, &NONE).unwrap(), &g);
         let parts = square_free(&ring(), &f, &NONE).unwrap();
         assert_eq!(parts.product(&ring(), &NONE), Ok(f.clone()));
+        assert!(parts.factors.windows(2).all(|pair| pair[0].1 < pair[1].1));
         for (part, _) in &parts.factors {
             let slope = ring().derivative(part);
             assert_eq!(ring().gcd(part, &slope, &NONE).unwrap().len(), 1);

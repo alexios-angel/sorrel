@@ -13,10 +13,6 @@ use sorrel_int::Integer;
 use sorrel_poly::{Poly, PolyRing};
 use sorrel_ring::{Integers, LongResiduesModN, Ring, ZZ};
 
-/// How many sets of factors are tried at most. Without lattices for the knapsack method, which needs
-/// far fewer, polynomials with more factors modulo every prime are refused.
-const MOST_SETS: u64 = 1 << 24;
-
 /// What the search keeps.
 struct Search<'a> {
     ring: PolyRing<Integers>,
@@ -122,9 +118,6 @@ impl Search<'_> {
             if self.tried.is_multiple_of(4096) {
                 limits.check()?;
             }
-            if self.tried > MOST_SETS {
-                return Err(too_many(count));
-            }
             if self.passes(&chosen) && self.take(&chosen, limits)? {
                 return Ok(true);
             }
@@ -203,11 +196,4 @@ fn next_set(chosen: &mut [usize], count: usize) -> bool {
         chosen[j] = chosen[j - 1] + 1;
     }
     true
-}
-
-fn too_many(count: usize) -> Error {
-    Error::unsupported(format!(
-        "factoring a polynomial with {count} factors modulo every prime tried; this needs the \
-         knapsack method of van Hoeij with lattice reduction"
-    ))
 }

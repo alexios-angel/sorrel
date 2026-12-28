@@ -85,7 +85,7 @@ pub(crate) fn square_free_of<F: FiniteField>(
         return Ok(Factorization::new(ring.base().zero(), Vec::new()));
     };
     let parts = square_free_finite(ring, &ring.monic(f), limits)?;
-    Ok(Factorization::new(top.clone(), parts))
+    Ok(Factorization::by_exponents(top.clone(), parts))
 }
 
 /// Whether a polynomial over a finite field has no factors but constants and itself times constants.
