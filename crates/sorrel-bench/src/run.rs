@@ -71,6 +71,13 @@ impl Run {
         text.bytes().for_each(|byte| self.put_word(u64::from(byte)));
     }
 
+    /// Ends a part, such as a term or a factor, with how often it counts. The parts may come in any order.
+    pub fn end_part(&mut self, exponent: u64) {
+        self.put_number(exponent);
+        self.total = self.total.wrapping_add(self.hash);
+        self.hash = START;
+    }
+
     pub fn answer(&self) -> String {
         format!("{:016x}", self.hash.wrapping_add(self.total))
     }
