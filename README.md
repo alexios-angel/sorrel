@@ -397,7 +397,7 @@ The full title is in a comment beside each function.
 
 </details>
 
-## Why believe it? 🛡️
+## Why believe it? 🔎
 
 A wrong answer is the worst thing that Sorrel could give you. So its answers are checked in four ways:
 
