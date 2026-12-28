@@ -191,7 +191,7 @@ fn product_of(mut parts: Vec<Integer>, limits: &Limits) -> Result<Integer> {
 /// assert_eq!(sorrel_prime::partitions(25, &Limits::none()).unwrap(), Integer::from(1958));
 /// ```
 pub fn partitions(n: u64, limits: &Limits) -> Result<Integer> {
-    let size = usize::try_from(n).map_err(|_| Error::unsupported("so many partitions"))?;
+    let size = usize::try_from(n).unwrap_or(usize::MAX);
     // The number for n has fewer than 3.71 sqrt(n) bits (Hardy and Ramanujan, 1918), which is less
     // than half a byte for each unit of the root.
     let _room = limits.room(size.saturating_add(1).saturating_mul(33 + size.isqrt() / 2))?;

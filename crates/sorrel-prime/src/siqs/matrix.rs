@@ -20,9 +20,8 @@ impl Matrix {
     /// A matrix of zeros.
     pub(super) fn new(rows: usize, columns: usize, limits: &Limits) -> Result<Matrix> {
         let words = columns.div_ceil(64);
-        let size =
-            rows.checked_mul(words).ok_or(sorrel_base::Error::unsupported("so many relations"))?;
-        let room = limits.room(8 * size)?;
+        let size = rows.saturating_mul(words);
+        let room = limits.room(size.saturating_mul(8))?;
         Ok(Matrix { words, bits: vec![0; size], rows, columns, _room: room })
     }
 
@@ -86,6 +85,7 @@ impl Matrix {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sorrel_base::{Error, Stop};
 
     /// A small matrix whose null space is known: columns 0 and 1 are equal, and column 3 is zero.
     #[test]
@@ -99,5 +99,15 @@ mod tests {
         assert_eq!(pivots, [0, 2]);
         assert_eq!(matrix.dependency(&pivots, 1), [0, 1]);
         assert_eq!(matrix.dependency(&pivots, 3), [3]);
+    }
+
+    /// The first one has 2^32 bytes, which an index of 32 bits can't count.
+    #[test]
+    fn gigantic_matrices_are_refused() {
+        let limits = Limits::none().with_bytes(1 << 20);
+        for (rows, columns) in [(1 << 29, 64), (usize::MAX, usize::MAX)] {
+            let refusal = Matrix::new(rows, columns, &limits).err();
+            assert_eq!(refusal, Some(Error::Stopped(Stop::Memory)), "{rows} x {columns}");
+        }
     }
 }

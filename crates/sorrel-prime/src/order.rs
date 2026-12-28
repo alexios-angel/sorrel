@@ -236,7 +236,7 @@ fn baby_steps(
 ) -> Result<Integer> {
     let (root, is_exact) = order.root(2, limits)?;
     let steps = &root + i64::from(!is_exact);
-    let count = steps.to_usize().ok_or_else(|| Error::unsupported("so long a logarithm"))?;
+    let count = steps.to_usize().unwrap_or(usize::MAX);
     let _room = limits.room(count.saturating_mul(48))?;
     let (table, giant) = small_steps(n, base, count, limits)?;
     let mut rest = value.clone();

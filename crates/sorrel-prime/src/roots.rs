@@ -288,9 +288,7 @@ pub fn is_quad_residue(a: &Integer, n: &Integer, limits: &Limits) -> Result<bool
 /// ```
 pub fn quadratic_residues(n: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
     let modulus = n.abs();
-    let Some(bound) = modulus.to_usize() else {
-        return Err(Error::unsupported("the squares modulo so large a number"));
-    };
+    let bound = modulus.to_usize().unwrap_or(usize::MAX);
     if bound == 0 {
         return Err(Error::invalid("the squares modulo zero"));
     }

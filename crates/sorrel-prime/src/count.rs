@@ -19,7 +19,7 @@ use sorrel_base::{Error, Limits, Result};
 /// ```
 pub fn prime_count(x: u64, limits: &Limits) -> Result<u64> {
     let root = x.isqrt();
-    let size = usize::try_from(root + 1).map_err(|_| Error::unsupported("so large a count"))?;
+    let size = usize::try_from(root + 1).unwrap_or(usize::MAX);
     let _room = limits.room(size.saturating_mul(2 * size_of::<u64>()))?;
     // small[v] is S(v), and large[k] is S(x / k).
     let mut small: Vec<u64> = (0..=root).map(|v| v.saturating_sub(1)).collect();
@@ -104,6 +104,7 @@ fn bounds(n: u64) -> [u64; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sorrel_base::Stop;
 
     const NONE: Limits = Limits::none();
 
@@ -138,6 +139,7 @@ mod tests {
     fn limits_stop_the_count() {
         let limits = Limits::none().with_seconds(0.0).unwrap();
         assert!(prime_count(1 << 40, &limits).is_err());
-        assert!(prime_count(u64::MAX, &Limits::none().with_bytes(1 << 20)).is_err());
+        let refusal = prime_count(u64::MAX, &Limits::none().with_bytes(1 << 20));
+        assert_eq!(refusal, Err(Error::Stopped(Stop::Memory)));
     }
 }
