@@ -109,15 +109,20 @@ fn zassenhaus(f: Poly<Integers>, limits: &Limits) -> Result<Vec<Poly<Integers>>>
     let Some(images) = images(&f, limits)? else {
         return Ok(vec![f]);
     };
-    // A factor of degree d has coefficients of at most C(d, j) times its Mahler measure, which is at
-    // most the length of f, also after the highest coefficient of the cofactor is put in
-    // (Mignotte, "An inequality about factors of polynomials", 1974).
-    let degree = f.len() - 2;
-    let bound = binomial(degree, degree / 2) * norm(&f, limits)?;
+    let bound = coefficient_bound(&f, limits)?;
     let p = Integer::from(images.field.modulus().value());
     let (modulus, exponent) = power_above(&p, &(&bound << 1));
     let local = lift(&f, &images.field, images.factors, exponent, limits)?;
     recombine(f, local, &modulus, &images.degrees, limits)
+}
+
+/// A bound of the coefficients of c g for each factor g of f of a lower degree, where c is the highest
+/// coefficient of f / g. A factor of degree d has coefficients of at most C(d, j) times its Mahler
+/// measure, which is at most the length of f, also after c is put in (Mignotte, "An inequality about
+/// factors of polynomials", 1974).
+pub(crate) fn coefficient_bound(f: &[Integer], limits: &Limits) -> Result<Integer> {
+    let degree = f.len() - 2;
+    Ok(binomial(degree, degree / 2) * norm(f, limits)?)
 }
 
 /// The binomial coefficient C(n, k).

@@ -29,6 +29,8 @@ mod rationals;
 mod recombine;
 mod roots;
 mod square_free;
+#[cfg(test)]
+mod tests;
 
 pub use cyclotomic::{cyclotomic, is_cyclotomic};
 pub use factorization::Factorization;
