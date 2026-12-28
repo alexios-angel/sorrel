@@ -705,3 +705,67 @@ file = "crates/sorrel-factor/src/knapsack.rs"
 old = "let bound = &Integer::from(count) << (2 * weight);"
 new = "let bound = &Integer::ONE << (2 * weight);"
 test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a base with its exponent is taken for the same one whether that is a whole number or not"
+file = "crates/sorrel-expr/src/factor.rs"
+old = 'let is_plain = exponent.as_number().is_some() || exponent.is_known("integer");'
+new = "let is_plain = true;"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "the factors of a power lose the exponent of that power"
+file = "crates/sorrel-expr/src/factor.rs"
+old = "let exponent = exponent.times(&Expr::integer(times as u64))?;"
+new = "let exponent = Expr::integer(times as u64);"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "the sign of a polynomial is lost when it is split into square-free parts"
+file = "crates/sorrel-expr/src/factor.rs"
+old = "let unit = if is_negative { -content } else { content };"
+new = "let unit = if is_negative { content.clone() } else { content };"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "only the upper half of a quotient is divided by the common factor"
+file = "crates/sorrel-expr/src/cancel.rs"
+old = "let [_, above, below] = self.ring().cofactors(above, below, limits)?;"
+new = '''let [_, above, _] = self.ring().cofactors(above, below, limits)?;
+        let below = below.clone();'''
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "roots that all terms have in common are dropped instead of put back"
+file = "crates/sorrel-expr/src/cancel.rs"
+old = "if !roots.is_integer_value(1) {"
+new = "if false {"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "the lower half of a quotient may stay below zero"
+file = "crates/sorrel-expr/src/cancel.rs"
+old = "if below.coefficients()[0].is_negative() {"
+new = "if false {"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "a variable that has no place is put into the first one"
+file = "crates/sorrel-py/src/convert.rs"
+old = "own[place.ok_or_else(no_place)?] += e;"
+new = "own[place.or(Some(0)).ok_or_else(no_place)?] += e;"
+test = "pytest tests/test_formulas.py"
+
+[[mistake]]
+why = "a number modulo n stands for the one above 0, not for the nearest to 0"
+file = "crates/sorrel-py/src/poly.rs"
+old = "Plain::Residue(a, n) if &a + &a > n => (a - n).into(),"
+new = ""
+test = "pytest tests/test_formulas.py"
+
+[[mistake]]
+why = "coefficients with variables of their own are compared together with the powers in front of them"
+file = "crates/sorrel-mpoly/src/factor.rs"
+old = "let term = |(e, c): &(Vec<u64>, &E)| (e[count..].to_vec(), (*c).clone());"
+new = "let term = |(e, c): &(Vec<u64>, &E)| (e.to_vec(), (*c).clone());"
+test = "-p sorrel-mpoly --test parts"
