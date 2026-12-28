@@ -399,7 +399,8 @@ benchmark is enough, see [How fast?](#how-fast-)
 
 | Area | What works | What doesn't yet | Level |
 |---|---|---|---|
-| Integers | arithmetic, gcd, roots, powers modulo n, text; primes below 2⁶⁴ | factoring, larger primes | correct |
+| Integers | arithmetic, gcd, roots, powers modulo n, text | | correct |
+| Primes and number theory | sieving, tests, factoring up to 300 bits, and above that when all factors but one have up to about 25 digits; divisors, orders, roots and logarithms modulo n, partitions, continued and Egyptian fractions, with SymPy's names | a proof for every prime above 2¹⁶⁸, sieving with several threads | close |
 | Fractions | arithmetic, rounding, to and from `Fraction` | | correct |
 | Integers mod n, GF(p) | arithmetic, inverses, powers | square roots, logarithms | correct |
 | GF(pᵏ) | arithmetic, standard and own moduli, lifting | maps between two such fields | correct |
@@ -457,6 +458,8 @@ The size of the input decides between the methods of a row, and measurements say
 |---|---|---|
 | words mod n | a precomputed inverse; for odd n, Montgomery's form | Möller and Granlund 2011; Montgomery 1985 |
 | primes below 2⁶⁴ | a strong test to base 2, and a strong Lucas test. No number in this range passes both by mistake | Baillie, Pomerance, Selfridge, Wagstaff; checked by Feitsma and Galway 2013 |
+| larger primes | the same two tests, then a proof: 13 bases up to 2⁸¹, and above that the factors of n − 1 or n + 1 | Sorenson and Webster 2017; Brillhart, Lehmer and Selfridge 1975; Morrison 1975 |
+| factoring integers | trial division; Pollard's rho for words; elliptic curves for small factors; a quadratic sieve that sets itself up | Brent 1980; Montgomery 1987; Contini 1997 |
 | long products | digit by digit; Karatsuba; transforms modulo several primes | Karatsuba and Ofman 1962; Bernstein 2001 |
 | the transform, with fused multiply-add | residues as `f64`, and never rounded | van der Hoeven, Lecerf and Quintin 2016 |
 | the transform, without it | residues as `u64` | Harvey 2014 |
@@ -496,8 +499,8 @@ A wrong answer is the worst thing that Sorrel could give you. So its answers are
 - **Against sloppy tests.** `tests/break.py` makes 100 mistakes in the code on purpose, one after the
   other, and fails unless a test notices each one.
 - **Against surprises.** There is no `unsafe` code. Input that makes no sense is an error and never a
-  crash. Sorrel can't prove yet that a number above 2⁶⁴ is prime, so `GF(p)` refuses such a p until you
-  vouch for it with `check=False`.
+  crash. Above 2¹⁶⁸ Sorrel can prove a prime p only when p − 1 or p + 1 has enough small factors. When
+  it can't, `GF(p)` refuses such a p until you vouch for it with `check=False`.
 
 `./compare` asks all three programs the same questions, and prints each difference after making it as
 small as it can. Half of the questions go to the build for this processor, and half to the one for any
