@@ -556,6 +556,9 @@ as if on such a machine, with code for any x86-64 processor, one thread and 512 
 Factoring polynomials in one variable has eight benchmarks of its own. There, Sorrel takes between 0.03
 and 1.5 times as long as FLINT, and between 0.03 and 1.2 times on the small machine.
 
+Primes and the factors of integers have seven benchmarks of their own. There, Sorrel takes between 0.5
+and 1.9 times as long as FLINT, and between 0.5 and 1.4 times on the small machine.
+
 The numbers say how many times as long Sorrel takes. The judges are FLINT 3.6.0, python-flint for calls
 from Python, and SymEngine for formulas. They run in a [podman](https://podman.io) image, which the first
 run makes in about half an hour. `./bench` compares times, memory and answers:
