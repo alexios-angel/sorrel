@@ -3,8 +3,9 @@
 use crate::convert::{Convert, Numbers, common, convert, with_quotients};
 use crate::element::{Answer, PyElement, read_value, whole_argument, wrap};
 use crate::errors::Failure;
+use crate::factor::PyFactorization;
 use crate::operators::{integer, move_together, ring_of};
-use crate::ring::element;
+use crate::ring::{PyRing, element};
 use crate::rings::{AnyRing, Element, Listed, Value, Variables, each, each_poly, each_several};
 use crate::work::{read_limits, run};
 use pyo3::exceptions::PyTypeError;
@@ -13,7 +14,7 @@ use pyo3::types::{PyDict, PyIterator, PyList, PyString, PyTuple};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::Integer;
-use sorrel_mpoly::{MPoly, MPolyRing, Multivariate};
+use sorrel_mpoly::{Factorization, MPoly, MPolyRing, Multivariate};
 use sorrel_ring::{
     Integers, LongPrimeField, LongResiduesModN, PrimeField, Rationals, ResiduesModN, Ring,
 };
@@ -86,6 +87,22 @@ pub trait Factors: Numbers + Multivariate {
     ) -> Result<MPoly<Self::Element>> {
         Err(refusal(ring, "discriminants"))
     }
+    /// The factors that have no factors of their own, with their exponents and the number that is left.
+    fn factor_list(
+        ring: &MPolyRing<Self>,
+        _: &MPoly<Self::Element>,
+        _: &Limits,
+    ) -> Result<Factorization<Self::Element>> {
+        Err(refusal(ring, "factoring"))
+    }
+    /// The square-free parts, one for each exponent, and the number that is left.
+    fn sqf_list(
+        ring: &MPolyRing<Self>,
+        _: &MPoly<Self::Element>,
+        _: &Limits,
+    ) -> Result<Factorization<Self::Element>> {
+        Err(refusal(ring, "square-free factoring"))
+    }
 }
 
 fn refusal<R: Numbers + Multivariate>(ring: &MPolyRing<R>, what: &str) -> Error {
@@ -134,6 +151,20 @@ macro_rules! over_domains {
                     f: &MPoly<Self::Element>,
                 ) -> Result<(Self::Element, MPoly<Self::Element>)> {
                     Ok(ring.$primitive(f))
+                }
+                fn factor_list(
+                    ring: &MPolyRing<Self>,
+                    f: &MPoly<Self::Element>,
+                    limits: &Limits,
+                ) -> Result<Factorization<Self::Element>> {
+                    ring.factor(f, limits)
+                }
+                fn sqf_list(
+                    ring: &MPolyRing<Self>,
+                    f: &MPoly<Self::Element>,
+                    limits: &Limits,
+                ) -> Result<Factorization<Self::Element>> {
+                    ring.square_free(f, limits)
                 }
             )?
             fn resultant(
@@ -356,6 +387,71 @@ fn wrap_all<'py, R: Listed>(
     list: impl IntoIterator<Item = R::Element>,
 ) -> PyResult<Bound<'py, PyList>> {
     PyList::new(py, list.into_iter().map(|g| wrap(py, f.with(g))).collect::<PyResult<Vec<_>>>()?)
+}
+
+/// A factorisation as SymPy gives it: the number that is left, and the factors with their exponents.
+type Pairs<'py> = (Bound<'py, PyAny>, Vec<(Bound<'py, PyAny>, usize)>);
+
+/// A factorisation, ready for Python.
+fn pairs<'py, R: Listed + Multivariate>(
+    py: Python<'py>,
+    f: &Element<MPolyRing<R>>,
+    found: Factorization<R::Element>,
+) -> PyResult<Pairs<'py>>
+where
+    MPolyRing<R>: Listed<Element = MPoly<R::Element>>,
+{
+    let unit = number(py, f.ring.base(), &found.unit)?;
+    let factors = found.factors.into_iter().map(|(g, e)| Ok((wrap(py, f.with(g))?, e)));
+    Ok((unit, factors.collect::<PyResult<_>>()?))
+}
+
+/// What `f.factor()` gives: the same class as for polynomials in one variable.
+fn factorization<R: Listed + Multivariate>(
+    py: Python<'_>,
+    f: &Element<MPolyRing<R>>,
+    found: Factorization<R::Element>,
+) -> PyResult<PyFactorization>
+where
+    MPolyRing<R>: Convert + Listed<Element = MPoly<R::Element>>,
+{
+    let text = product_text(&f.ring, &found);
+    let ring = Py::new(py, PyRing(Listed::any(Arc::clone(&f.ring))))?;
+    let (unit, pairs) = pairs(py, f, found)?;
+    let pairs = PyList::new(py, pairs)?.unbind();
+    Ok(PyFactorization::from_parts(ring, unit.unbind(), pairs, text))
+}
+
+/// The product as Python code, such as `-2 * y * (x - 1) * (x + 1)`. Only a variable needs no
+/// brackets, because the factors over ZZ and QQ are not numbers times something else.
+fn product_text<R: Multivariate>(ring: &MPolyRing<R>, found: &Factorization<R::Element>) -> String
+where
+    MPolyRing<R>: Convert + Listed<Element = MPoly<R::Element>>,
+{
+    let power = |(g, e): &(MPoly<R::Element>, usize)| {
+        let text = ring.show_element(g);
+        let text = if ring.variables().contains(&text) { text } else { format!("({text})") };
+        if *e == 1 { text } else { format!("{text}**{e}") }
+    };
+    let product = found.factors.iter().map(power).collect::<Vec<_>>().join(" * ");
+    let unit = ring.show_element(&ring.constant(found.unit.clone()));
+    match unit.as_str() {
+        _ if product.is_empty() => unit,
+        "1" => product,
+        "-1" => format!("-{product}"),
+        _ => format!("{unit} * {product}"),
+    }
+}
+
+/// Puts in the parts that are 1, for the exponents below the highest one that no part has.
+fn with_ones<R: Multivariate>(ring: &MPolyRing<R>, parts: &mut Vec<(MPoly<R::Element>, usize)>) {
+    let highest = parts.last().map_or(0, |(_, e)| *e);
+    for e in 1..highest {
+        if !parts.iter().any(|(_, k)| *k == e) {
+            parts.push((ring.one(), e));
+        }
+    }
+    parts.sort_by_key(|(_, e)| *e);
 }
 
 /// Degrees as Python's `int`. The polynomial 0 has the degree -1, as in one variable.
@@ -808,6 +904,126 @@ impl PyMPolynomial {
             let place = place(&*f.ring, f.ring.variables(), x)?;
             let answer = run(py, limits, |limits| Factors::discriminant(&f.ring, &f.value, place, limits));
             wrap(py, f.with(answer?))
+        })
+    }
+
+    /// The factors that have no factors of their own, with their exponents, and the number that is left,
+    /// as SymPy's `factor_list` gives them. Over the fractions the factors have integers as their
+    /// coefficients. It is there over the integers and the fractions.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (2 * y - 2 * x**2 * y).factor_list()
+    /// (-2, [(y, 1), (x - 1, 1), (x + 1, 1)])
+    #[pyo3(signature = (**limits))]
+    fn factor_list<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Pairs<'py>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_several!(value(own), f => {
+            let found = run(py, limits, |limits| Factors::factor_list(&*f.ring, &f.value, limits))?;
+            pairs(py, f, found)
+        })
+    }
+
+    /// The factors as a Factorization, as for polynomials in one variable: it is shown as the product,
+    /// and it behaves as the list of pairs (factor, exponent) that `factor_list` gives.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> f = 2 * y - 2 * x**2 * y
+    /// >>> factors = f.factor()
+    /// >>> factors, factors.unit, factors[0], factors.product() == f
+    /// (-2 * y * (x - 1) * (x + 1), -2, (y, 1), True)
+    #[pyo3(signature = (**limits))]
+    fn factor(
+        own: &Bound<'_, Self>,
+        limits: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<PyFactorization> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_several!(value(own), f => {
+            let found = run(py, limits, |limits| Factors::factor_list(&*f.ring, &f.value, limits))?;
+            factorization(py, f, found)
+        })
+    }
+
+    /// The square-free factorisation as SymPy's `sqf_list` gives it: the number that is left, and one
+    /// part without square factors for each exponent, from the lowest one on. The parts that are 1 are
+    /// left out unless `all` is true. Over the fractions each part has 1 as its leading coefficient.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (3 * x * y**2 * (x + y)**2).sqf_list()
+    /// (3, [(x, 1), (x*y + y**2, 2)])
+    #[pyo3(signature = (all=false, **limits))]
+    fn sqf_list<'py>(
+        own: &Bound<'py, Self>,
+        all: bool,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Pairs<'py>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_several!(value(own), f => {
+            let mut found = run(py, limits, |limits| Factors::sqf_list(&*f.ring, &f.value, limits))?;
+            if all {
+                with_ones(&f.ring, &mut found.factors);
+            }
+            pairs(py, f, found)
+        })
+    }
+
+    /// The polynomial without its square factors, which is the product of its square-free parts, as
+    /// SymPy's `sqf_part` gives it.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (6 * x**2 * y * (x - y)**3).sqf_part()
+    /// x**2*y - x*y**2
+    #[pyo3(signature = (**limits))]
+    fn sqf_part<'py>(own: &Bound<'py, Self>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_several!(value(own), f => {
+            let ring = &*f.ring;
+            let part = run(py, limits, |limits| {
+                let found = Factors::sqf_list(ring, &f.value, limits)?;
+                let mut product = if f.value.is_empty() { ring.zero() } else { ring.one() };
+                for (g, _) in &found.factors {
+                    product = ring.multiply(&product, g, limits)?;
+                }
+                Ok(product)
+            })?;
+            wrap(py, f.with(part))
+        })
+    }
+
+    /// Whether no factor comes twice. That is so for 0, as in SymPy and FLINT.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (x**2 - y**2).is_sqf(), (x**2 * y).is_sqf()
+    /// (True, False)
+    #[pyo3(signature = (**limits))]
+    fn is_sqf(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_several!(value(own), f => {
+            let found = run(py, limits, |limits| Factors::sqf_list(&*f.ring, &f.value, limits))?;
+            Ok(found.factors.iter().all(|(_, e)| *e == 1))
+        })
+    }
+
+    /// Whether this can't be written as a product of two polynomials that aren't numbers. As in SymPy,
+    /// numbers count as irreducible, and the content of the coefficients doesn't count.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (x**2 + y**2).is_irreducible(), (x**2 - y**2).is_irreducible()
+    /// (True, False)
+    #[pyo3(signature = (**limits))]
+    fn is_irreducible(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_several!(value(own), f => {
+            let found = run(py, limits, |limits| Factors::factor_list(&*f.ring, &f.value, limits))?;
+            Ok(matches!(found.factors[..], [] | [(_, 1)]))
         })
     }
 

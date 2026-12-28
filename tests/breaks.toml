@@ -670,3 +670,38 @@ file = "crates/sorrel-py/src/factor.rs"
 old = "if exponent == 1 { text }"
 new = "if exponent > 0 { text }"
 test = "pytest tests/test_factor.py"
+
+[[mistake]]
+why = "a lattice with up to three sets of equal columns counts as one irreducible factor"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "if sets.len() == 1 {"
+new = "if sets.len() <= 3 {"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the sets of equal columns of the lattice look at the first row only"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "let column: Vec<&Integer> = self.rows.iter().map(|row| &row[i]).collect();"
+new = "let column: Vec<&Integer> = self.rows.iter().take(1).map(|row| &row[i]).collect();"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the bound of a coefficient of (f / h) h' forgets that h has many roots"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "let degree = Integer::from(f.len() - 1);"
+new = "let degree = Integer::ONE;"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the last factor found by the knapsack is the largest product, not what is left"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "candidates.pop();"
+new = ""
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the rows of the irreducible factors may only be as long as that of one factor modulo p"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "let bound = &Integer::from(count) << (2 * weight);"
+new = "let bound = &Integer::ONE << (2 * weight);"
+test = "-p sorrel-factor --tests"

@@ -225,6 +225,53 @@ def test_the_way_into_rings_with_more_variables():
             wrong()
 
 
+@pytest.mark.parametrize("base", [ZZ, QQ], ids=str)
+def test_factors(base):
+    ring = base["x", "y", "z"]
+    some = [ring(f) for f in dicts(8, 13, base, (2, 2, 1))]
+    for f, g in pairwise(p for p in some if p):
+        h = f * g**2
+        unit, factors = h.factor_list()
+        assert unit * prod(p**e for p, e in factors) == h
+        assert all(p.is_irreducible() for p, _ in factors)
+        unit, parts = h.sqf_list()
+        assert unit * prod(p**e for p, e in parts) == h
+        assert sorted({e for _, e in parts}) == [e for _, e in parts]
+        assert h.sqf_part() == prod(p for p, _ in parts)
+
+
+def test_factors_as_in_sympy():
+    x, y = ZZ["x", "y"].gens()
+    assert (2 * y - 2 * x**2 * y).factor_list() == (-2, [(y, 1), (x - 1, 1), (x + 1, 1)])
+    assert (4 * x**2 * y**2).sqf_list() == (4, [(x * y, 2)])
+    assert (4 * x**2 * y**2).sqf_list(all=True) == (4, [(1, 1), (x * y, 2)])
+    assert (x**2 * y + x * y).sqf_part() == x**2 * y + x * y
+    zero, minus_four = ZZ["x", "y"](0), ZZ["x", "y"](-4)
+    assert zero.factor_list() == (0, []) and minus_four.sqf_list() == (-4, [])
+    assert zero.sqf_part() == 0 and minus_four.sqf_part() == 1 and minus_four.is_irreducible()
+    assert not (x**2 * y).is_irreducible() and (x**2 + y**2).is_irreducible()
+    a, b = QQ["a", "b"].gens()
+    f = QQ(5, 7) * (a / 2 + b / 3) ** 2 * (a - b)
+    assert f.factor_list() == (QQ(5, 252), [(a - b, 1), (3 * a + 2 * b, 2)])
+    assert f.sqf_list() == (QQ(5, 28), [(a - b, 1), (a + QQ(2, 3) * b, 2)])
+
+
+def test_factorization():
+    x, y = ZZ["x", "y"].gens()
+    f = 2 * y - 2 * x**2 * y
+    factors = f.factor()
+    assert repr(factors) == "-2 * y * (x - 1) * (x + 1)" and factors.product() == f
+    assert (factors.unit, list(factors)) == f.factor_list() and len(factors) == 3
+    a, b = QQ["a", "b"].gens()
+    g = QQ(5, 7) * (a / 2 + b / 3) ** 2 * (a - b)
+    assert repr(g.factor()) == "QQ(5, 252) * (a - b) * (3*a + 2*b)**2"
+    assert eval(repr(g.factor()), {"a": a, "b": b, "QQ": QQ}) == g
+    for number in [0, 1, -3]:
+        h = ZZ["x", "y"](number)
+        assert repr(h.factor()) == str(number) and h.factor().product() == h
+    assert (x**2 - y**2).is_sqf() and not (x**2 * y).is_sqf() and ZZ["x", "y"](0).is_sqf()
+
+
 def test_symmetric_polynomials():
     ring = ZZ["x", "y", "z"]
     x, y, z = ring.gens()
@@ -240,7 +287,7 @@ def test_what_is_refused():
     x, y = QQ["x", "y"].gens()
     for wrong in [lambda: Zmod(6)["x", "y"](1).gcd(1), lambda: pow(x, 5, y), lambda: x.lift(),
                   lambda: QQ["x", "y"]["z"], lambda: QQ["x"].gen().gcdex(y),
-                  lambda: x ** (2**70)]:  # fmt: skip
+                  lambda: x ** (2**70), lambda: GF(7)["x", "y"](1).factor_list()]:  # fmt: skip
         with pytest.raises(Unsupported):
             wrong()
     for wrong in [lambda: QQ["x", "x"], lambda: QQ[()], lambda: QQ["x", "y"]({(1,): 1}),
@@ -253,3 +300,5 @@ def test_what_is_refused():
     f = (x + y + 1) ** 40
     with pytest.raises(LimitReached):
         (f * (x - y)).gcd(f * (x + 2 * y), seconds=0.001)
+    with pytest.raises(LimitReached):
+        (f * (x - y) ** 2).factor_list(seconds=0.001)

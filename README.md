@@ -334,7 +334,8 @@ benchmark is enough, see [How fast?](#how-fast-)
 | Integers mod n, GF(p) | arithmetic, inverses, powers | square roots, logarithms | correct |
 | GF(pᵏ) | arithmetic, standard and own moduli, lifting | maps between two such fields | correct |
 | Polynomials in one variable mod p | arithmetic, gcd, resultant, values, powers modulo f, irreducibility; interpolation only from Rust | factoring | correct |
-| The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition; interpolation only from Rust | factoring, several variables | correct |
+| The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition; interpolation only from Rust | factoring | correct |
+| Polynomials in several variables | arithmetic, exact division, division by a list, values, substitution, derivatives, integrals, symmetric reduction; gcd, resultant and discriminant over ZZ, QQ and finite fields; factoring over ZZ, QQ | gcd mod n, factoring over finite fields | correct |
 | Matrices mod p | product, determinant, inverse, solving, rank, echelon form, kernel, characteristic polynomial | eigenvalues | close |
 | The same over ZZ, QQ | the same | Hermite and Smith forms, lattice reduction | correct |
 | Calls from Python | `int`, `Fraction` and NumPy arrays go in and out; limits on time and memory; Ctrl-C | | correct |
@@ -385,6 +386,10 @@ The size of the input decides between the methods of a row, and measurements say
 | square roots | by halves, with one division for each | Zimmermann 1999 |
 | gcd of polynomials over a field | Euclid; half-gcd | Thull and Yap 1990 |
 | gcd and resultant over ZZ, QQ | modulo several primes | Brown 1971 |
+| products in several variables | exponents packed into words; a heap of products, or Kronecker's substitution when the terms are dense | Johnson 1974; Monagan and Pearce 2007; Kronecker 1882 |
+| gcd in several variables | images modulo primes and at points, interpolated sparsely or densely | Zippel 1979; Brown 1971 |
+| resultants in several variables | subresultants with exact divisions | Ducos 2000 |
+| factoring in several variables | leading coefficients found in advance, then Hensel lifting | Wang 1978 |
 | values and interpolation | a tree of products | Fiduccia 1972 |
 | GF(pᵏ) | tables of logarithms while the field is small; Kronecker's substitution above that | Huber 1990; von zur Gathen and Gerhard 2013 |
 | products of matrices | tiles that fit into the caches; modulo 2, the four Russians | Goto and van de Geijn 2008; Arlazarov and others 1970 |

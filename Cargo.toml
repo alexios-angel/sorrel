@@ -21,6 +21,7 @@ sorrel-expr = { path = "crates/sorrel-expr" }
 chumsky = { version = "0.14.2", default-features = false, features = ["std"] }
 logos = { version = "0.16.2", features = ["forbid_unsafe"] }
 sorrel-mpoly = { path = "crates/sorrel-mpoly" }
+sorrel-lattice = { path = "crates/sorrel-lattice" }
 sorrel-factor = { path = "crates/sorrel-factor" }
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context"] }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }

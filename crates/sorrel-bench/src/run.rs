@@ -78,6 +78,14 @@ impl Run {
         text.bytes().for_each(|byte| self.put_word(u64::from(byte)));
     }
 
+    /// The hash of the parts that `work` puts in, apart from the parts so far, as `hash_of_terms` in
+    /// the judge has it for one factor.
+    pub fn hash_of_parts(&mut self, work: impl FnOnce(&mut Run)) -> u64 {
+        let before = std::mem::take(&mut self.total);
+        work(self);
+        std::mem::replace(&mut self.total, before)
+    }
+
     pub fn answer(&self) -> String {
         format!("{:016x}", self.hash.wrapping_add(self.total))
     }

@@ -25,6 +25,7 @@ mod finite;
 mod hensel;
 mod images;
 mod integers;
+mod knapsack;
 mod rationals;
 mod recombine;
 mod roots;

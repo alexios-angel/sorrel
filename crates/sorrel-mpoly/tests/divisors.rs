@@ -74,6 +74,8 @@ fn check<R: Divisors>(ring: &MPolyRing<R>, [g, a, b]: &[MPoly<R::Element>; 3], i
     let (f, h) = (ring.mul(g, a), ring.mul(g, b));
     let [common, left, right] = ring.cofactors(&f, &h, &NONE).unwrap();
     check_form(ring, &common);
+    // The highest coefficient is the one that the ring prefers.
+    assert!(common.is_empty() || ring.gcd(&common, &common, &NONE) == Ok(common.clone()));
     assert!(ring.mul(&common, &left) == f && ring.mul(&common, &right) == h);
     assert!(ring.gcd(&h, &f, &NONE) == Ok(common.clone()));
     if !common.is_empty() {
@@ -208,8 +210,11 @@ fn over_an_extension_field() {
     check_ring(&field, &mut Random::new(65), 1);
 }
 
-/// A polynomial in x, y and z.
-fn poly(ring: &MPolyRing<sorrel_ring::Integers>, terms: &[(i64, [u64; 3])]) -> MPoly<Integer> {
+/// A polynomial from its terms.
+fn poly<const N: usize>(
+    ring: &MPolyRing<sorrel_ring::Integers>,
+    terms: &[(i64, [u64; N])],
+) -> MPoly<Integer> {
     ring.from_terms(terms.iter().map(|&(c, exponents)| (exponents, Integer::from(c)))).unwrap()
 }
 
@@ -235,6 +240,20 @@ fn simple_cases() {
         );
         assert_eq!(common, format!("x**{far} - y**{far}"));
     }
+}
+
+/// A common divisor that is found with the other sign still gets the one of the ring's order. Here
+/// the coefficient of the highest power of x1 in the answer is below 0, though its highest term in
+/// the order is above 0.
+#[test]
+fn sign_of_the_order() {
+    let ring = MPolyRing::new(ZZ, names(4), Order::Grevlex).unwrap();
+    let p = [(73216993479065, [2, 0, 0, 2]), (-9540611805, [0, 2, 0, 2]), (-105141, [0, 1, 1, 0])];
+    let p = poly(&ring, &[p[0], p[1], p[2], (1811533965, [0, 0, 0, 2])]);
+    let q = [(-17863450612, [2, 2, 1, 2]), (-248, [0, 0, 2, 2]), (-9796, [2, 0, 0, 0])];
+    let q = poly(&ring, &[q[0], q[1], q[2], (-11627642073345, [0, 0, 2, 0])]);
+    let slope = ring.derivative(&q, 0).unwrap();
+    assert_eq!(ring.gcd(&ring.mul(&p, &q), &ring.mul(&p, &slope), &NONE), Ok(p));
 }
 
 /// No memory is large enough for a list of all powers here.

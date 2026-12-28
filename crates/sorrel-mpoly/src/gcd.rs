@@ -274,7 +274,10 @@ impl<R: Images> MPolyRing<R> {
         let a = self.with_exponents(a, |i, e| shift.down(0, i, e))?;
         let b = self.with_exponents(b, |i, e| shift.down(1, i, e))?;
         let common = self.gcd_of_primitive([&a, &b], limits)?;
-        Ok(self.times_number(self.with_exponents(common, |i, e| shift.up(i, e))?, number))
+        // The ways to it give the answer a sign or a highest coefficient of their own, so here it gets
+        // the one that the ring's order prefers.
+        let (_, common) = self.without_number(&self.with_exponents(common, |i, e| shift.up(i, e))?);
+        Ok(self.times_number(common, number))
     }
 
     /// A polynomial over the common number of its coefficients, with a highest coefficient as the ring

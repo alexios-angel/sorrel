@@ -288,6 +288,7 @@ dependencies = [
  "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
+ "sorrel-lattice",
  "sorrel-matrix",
  "sorrel-mpoly",
  "sorrel-poly",
@@ -314,6 +315,8 @@ dependencies = [
  "sorrel-base",
  "sorrel-finite",
  "sorrel-int",
+ "sorrel-lattice",
+ "sorrel-matrix",
  "sorrel-poly",
  "sorrel-ring",
 ]
@@ -337,6 +340,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sorrel-lattice"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-int",
+ "sorrel-matrix",
+ "sorrel-ring",
+]
+
+[[package]]
 name = "sorrel-matrix"
 version = "0.1.0"
 dependencies = [
@@ -352,6 +365,7 @@ name = "sorrel-mpoly"
 version = "0.1.0"
 dependencies = [
  "sorrel-base",
+ "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
  "sorrel-matrix",

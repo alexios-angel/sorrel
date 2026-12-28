@@ -10,17 +10,19 @@ use sorrel_ring::{Integers, ZZ};
 const NONE: Limits = Limits::none();
 
 pub fn answer(question: &mut Question, run: &mut Run) -> bool {
-    if !["mpoly_mul", "mpoly_divide", "mpoly_gcd"].contains(&question.operation.as_str()) {
+    let operations = ["mpoly_mul", "mpoly_divide", "mpoly_gcd", "mpoly_factor"];
+    if !operations.contains(&question.operation.as_str()) {
         return false;
     }
     let variables = question.words(0)[0];
     let names = (0..variables).map(|i| format!("x{i}"));
     let ring = MPolyRing::new(ZZ, names, Order::Lex).unwrap();
-    let mut polynomial = |i| {
-        let (exponents, coefficients) = (question.words(i), question.integers(i + 1));
-        ring.from_terms(exponents.chunks_exact(variables as usize).zip(coefficients)).unwrap()
-    };
-    let (a, b) = (polynomial(1), polynomial(3));
+    let a = polynomial(question, &ring, 1);
+    if question.operation == "mpoly_factor" {
+        put_factors(run, &ring, &a);
+        return true;
+    }
+    let b = polynomial(question, &ring, 3);
     let mut c = None;
     match question.operation.as_str() {
         "mpoly_mul" => run.time(|| c = Some(ring.multiply(&a, &b, &NONE).unwrap())),
@@ -29,6 +31,25 @@ pub fn answer(question: &mut Question, run: &mut Run) -> bool {
     }
     put_terms(run, &ring, &c.unwrap());
     true
+}
+
+/// The polynomial with the exponents in argument `i` and the coefficients in the next one.
+fn polynomial(question: &mut Question, ring: &MPolyRing<Integers>, i: usize) -> MPoly<Integer> {
+    let (exponents, coefficients) = (question.words(i), question.integers(i + 1));
+    let terms = exponents.chunks_exact(ring.variables().len()).zip(coefficients);
+    ring.from_terms(terms).unwrap()
+}
+
+/// Each factor is one part, with the hash of its terms and its exponent. The number in front doesn't
+/// count.
+fn put_factors(run: &mut Run, ring: &MPolyRing<Integers>, f: &MPoly<Integer>) {
+    let mut found = None;
+    run.time(|| found = Some(ring.factor(f, &NONE).unwrap()));
+    for (g, e) in found.unwrap().factors {
+        let hash = run.hash_of_parts(|run| put_terms(run, ring, &g));
+        run.put_number(hash);
+        run.end_part(e as u64);
+    }
 }
 
 /// The terms may come in any order. The sign of the highest one doesn't count.
