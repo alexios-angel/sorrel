@@ -13,25 +13,35 @@ mod run;
 
 use question::Question;
 use run::Run;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
+fn seconds(text: &str) -> Result<Duration, String> {
+    let seconds = text.parse().map_err(|_| format!("{text} is not a number"))?;
+    Duration::try_from_secs_f64(seconds).map_err(|error| error.to_string())
+}
+
+/// The file with the question, and how long to measure.
+fn arguments() -> Option<(PathBuf, Duration)> {
+    let mut matches = clap::Command::new("sorrel-bench")
+        .about("Answers one benchmark question with Sorrel")
+        .arg(clap::arg!(<FILE> "the question").value_parser(clap::value_parser!(PathBuf)))
+        .arg(clap::arg!(<SECONDS> "how long to measure").value_parser(seconds))
+        .get_matches();
+    Some((matches.remove_one("FILE")?, matches.remove_one("SECONDS")?))
+}
+
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [path, seconds] = &arguments[..] else {
-        eprintln!("usage: sorrel-bench FILE SECONDS");
-        return ExitCode::from(2);
-    };
-    let mut question = match Question::read(Path::new(path)) {
+    let Some((path, time)) = arguments() else { return ExitCode::from(2) };
+    let mut question = match Question::read(&path) {
         Ok(question) => question,
         Err(error) => {
-            eprintln!("{path}: {error}");
+            eprintln!("{}: {error}", path.display());
             return ExitCode::from(2);
         }
     };
-    let seconds = seconds.parse().ok().and_then(|x| Duration::try_from_secs_f64(x).ok());
-    let mut run = Run::new(seconds.unwrap_or_default());
+    let mut run = Run::new(time);
     let areas = [numbers::answer, fields::answer, polynomials::answer, matrices::answer];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {
         eprintln!("not supported yet: {}", question.operation);
