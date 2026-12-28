@@ -72,6 +72,7 @@ pub fn write<'py>(py: Python<'py>, matrix: &AnyMatrix) -> Answer<'py> {
         AnyMatrix::Integers(a) => a.matrix.entries().iter().map(Integer::to_i64).collect(),
         AnyMatrix::ResiduesModN(a) => signed(a.matrix.entries()),
         AnyMatrix::PrimeField(a) => signed(a.matrix.entries()),
+        AnyMatrix::OnGpu(a) => signed(a.matrix.entries()),
         _ => None,
     };
     let shape = each!(AnyMatrix, matrix, a => (a.matrix.rows(), a.matrix.columns()));

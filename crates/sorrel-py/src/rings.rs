@@ -4,6 +4,7 @@ use sorrel_base::{Error, Result};
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_matrix::{Entries, Matrices, Matrix};
 use sorrel_mpoly::{MPolyRing, Order};
+use sorrel_opencl::OnGpu;
 use sorrel_poly::PolyRing;
 use sorrel_ring::{
     Integers, LongPrimeField, LongResiduesModN, PrimeField, Rationals, ResiduesModN, Ring,
@@ -71,7 +72,7 @@ pub trait Listed: Entries {
 }
 
 macro_rules! rings {
-    ($($name:ident $polys:ident $several:ident: $ring:ty,)*) => {
+    ($($name:ident $polys:ident $several:ident: $ring:ty,)*; $($alone:ident: $other:ty,)*) => {
         /// One of the rings on the list.
         #[derive(Clone, Debug)]
         pub enum AnyRing {
@@ -80,6 +81,7 @@ macro_rules! rings {
                 $polys(Arc<PolyRing<$ring>>),
                 $several(Arc<MPolyRing<$ring>>),
             )*
+            $($alone(Arc<$other>),)*
         }
 
         /// An element of one of these rings.
@@ -90,6 +92,7 @@ macro_rules! rings {
                 $polys(Element<PolyRing<$ring>>),
                 $several(Element<MPolyRing<$ring>>),
             )*
+            $($alone(Element<$other>),)*
         }
 
         /// A matrix over one of these rings.
@@ -100,6 +103,7 @@ macro_rules! rings {
                 $polys(MatrixOver<PolyRing<$ring>>),
                 $several(MatrixOver<MPolyRing<$ring>>),
             )*
+            $($alone(MatrixOver<$other>),)*
         }
 
         $(
@@ -126,6 +130,17 @@ macro_rules! rings {
                 listed!($several);
                 fn polynomials(&self, _: &Variables) -> Result<AnyRing> {
                     Err(no_tower())
+                }
+            }
+        )*
+        $(
+            impl Listed for $other {
+                listed!($alone);
+                fn polynomials(&self, variables: &Variables) -> Result<AnyRing> {
+                    match variables {
+                        Variables::None => Ok(Self::any(Arc::new(self.clone()))),
+                        _ => self.field().polynomials(variables),
+                    }
                 }
             }
         )*
@@ -170,6 +185,7 @@ macro_rules! each {
             $crate::rings::$type::SmallField($x) => $body,
             $crate::rings::$type::ExtensionField($x) => $body,
             $crate::rings::$type::LongExtensionField($x) => $body,
+            $crate::rings::$type::OnGpu($x) => $body,
             other => $crate::rings::each_poly!($type, other, $x => $body, {
                 $crate::rings::each_several!($type, other, $x => $body, unreachable!())
             }),
@@ -215,7 +231,8 @@ macro_rules! each_several {
 pub(crate) use {each, each_poly, each_several};
 
 // Each line has a ring of numbers and names for it, for its polynomials in one variable, and for those in
-// several. A new ring also needs a line in the three macros above, where the compiler asks for it.
+// several. After the semicolon are fields whose polynomials are those of another field. A new ring also needs
+// a line in the three macros above, where the compiler asks for it.
 rings! {
     Integers IntegerPolys IntegerSeveral: Integers,
     Rationals RationalPolys RationalSeveral: Rationals,
@@ -226,4 +243,6 @@ rings! {
     SmallField SmallFieldPolys SmallFieldSeveral: SmallField,
     ExtensionField ExtensionFieldPolys ExtensionFieldSeveral: ExtensionField<PrimeField>,
     LongExtensionField LongExtensionFieldPolys LongExtensionFieldSeveral: ExtensionField<LongPrimeField>,
+    ;
+    OnGpu: OnGpu,
 }

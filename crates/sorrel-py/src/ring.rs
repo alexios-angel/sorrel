@@ -3,6 +3,7 @@
 use crate::convert::{Convert, Kind, Numbers, convert, is_same, order_name};
 use crate::element::{Answer, PyElement, whole_argument, with_value, wrap};
 use crate::errors::Failure;
+use crate::gpu::PyGpu;
 use crate::integer::read_text;
 use crate::numbers::{read_integer, write_integer};
 use crate::operators::{Operation, operate};
@@ -16,6 +17,7 @@ use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::Integer;
 use sorrel_mpoly::Order;
+use sorrel_opencl::OnGpu;
 use sorrel_poly::{Coefficients, PolyRing};
 use sorrel_ring::{
     Field, LongPrimeField, LongResiduesModN, PrimeField, QQ, ResiduesModN, Ring, ZZ,
@@ -207,6 +209,31 @@ impl PyRing {
         write_integer(py, &each!(AnyRing, &self.0, ring => ring.characteristic()))
     }
 
+    /// The same field, with a GPU for products of large matrices. It is for GF(p) with p below 2**30.
+    ///
+    /// Determinants, inverses and solutions of equations are found with such products, so they get
+    /// faster too. Matrices over GF(p) join in by themselves.
+    ///
+    /// >>> from sorrel import GF, Gpu, Unsupported
+    /// >>> try:
+    /// ...     field = GF(7).on(Gpu())
+    /// ... except Unsupported:
+    /// ...     field = GF(7)
+    /// >>> field(3) + GF(7)(5) == 1
+    /// True
+    fn on(&self, gpu: &Bound<'_, PyGpu>) -> PyResult<PyRing> {
+        let field = match &self.0 {
+            AnyRing::PrimeField(field) => **field,
+            AnyRing::OnGpu(field) => *field.field(),
+            _ => {
+                let what = format!("matrices over {} on a GPU", self.__repr__());
+                return Err(Failure(Error::unsupported(what)).into());
+            }
+        };
+        let field = OnGpu::new(field, Arc::clone(&gpu.get().0)).map_err(Failure)?;
+        Ok(PyRing(Listed::any(Arc::new(field))))
+    }
+
     /// How many elements there are, or None if they have no end.
     ///
     /// >>> from sorrel import GF, QQ
@@ -225,8 +252,9 @@ impl PyRing {
     #[getter]
     fn is_field(&self) -> bool {
         let (_, kind, variables) = each!(AnyRing, &self.0, ring => ring.parts());
-        let is_field = matches!(kind, Kind::Rationals | Kind::Prime(_) | Kind::Extension(_));
-        is_field && variables == Variables::None
+        let has_inverses =
+            matches!(kind, Kind::Rationals | Kind::Prime(_) | Kind::OnGpu(_) | Kind::Extension(_));
+        has_inverses && variables == Variables::None
     }
 
     /// The ring of the coefficients, for polynomials.

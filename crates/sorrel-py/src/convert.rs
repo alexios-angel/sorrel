@@ -3,7 +3,8 @@
 //! | From | To | |
 //! |---|---|---|
 //! | integers | every ring | by itself |
-//! | GF(p) | GF(p^k) | by itself |
+//! | GF(p) | GF(p) on a GPU | by itself |
+//! | GF(p), also on a GPU | GF(p^k) | by itself |
 //! | any ring R | R\[x\] | by itself |
 //! | R\[x\] | S\[x\], S\[x, y\] | as R gets to S |
 //! | R\[x, z\] | S\[x, y, z\], if it has the same order of terms | as R gets to S |
@@ -26,6 +27,7 @@ use sorrel_expr::Expr;
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::{Fraction, Integer};
 use sorrel_mpoly::{MPoly, MPolyRing, Multivariate, Order};
+use sorrel_opencl::OnGpu;
 use sorrel_poly::{Coefficients, Poly, PolyRing};
 use sorrel_ring::{
     Field, Integers, LongPrimeField, LongResiduesModN, PrimeField, QQ, Rationals, ResiduesModN,
@@ -42,6 +44,8 @@ pub enum Kind {
     Residues(Integer),
     /// The field with this many elements, a prime number.
     Prime(Integer),
+    /// The same one, with a GPU for its matrices.
+    OnGpu(Integer),
     /// A larger field of this characteristic.
     Extension(Integer),
 }
@@ -50,7 +54,8 @@ pub enum Kind {
 fn goes_by_itself(from: &Kind, to: &Kind) -> bool {
     match (from, to) {
         (Kind::Integers, _) => true,
-        (Kind::Prime(p), Kind::Extension(q)) => p == q,
+        (Kind::Prime(p), Kind::OnGpu(q) | Kind::Extension(q)) => p == q,
+        (Kind::OnGpu(p), Kind::Extension(q)) => p == q,
         _ => false,
     }
 }
@@ -252,6 +257,7 @@ residues! {
     ResiduesModN: Residues, "Zmod({})", |_| 1;
     LongResiduesModN: Residues, "Zmod({})", |a: &Integer| a.bits() / 64 + 1;
     PrimeField: Prime, "GF({})", |_| 1;
+    OnGpu: OnGpu, "GF({}).on(Gpu())", |_| 1;
     // Nobody has proved that such a number is a prime.
     LongPrimeField: Prime, "GF({}, check=False)", |a: &Integer| a.bits() / 64 + 1;
 }
@@ -434,6 +440,7 @@ convert_numbers!(
     ResiduesModN,
     LongResiduesModN,
     PrimeField,
+    OnGpu,
     LongPrimeField,
     SmallField,
     ExtensionField<PrimeField>,

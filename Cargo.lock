@@ -423,6 +423,7 @@ dependencies = [
  "sorrel-int",
  "sorrel-matrix",
  "sorrel-mpoly",
+ "sorrel-opencl",
  "sorrel-poly",
  "sorrel-ring",
 ]

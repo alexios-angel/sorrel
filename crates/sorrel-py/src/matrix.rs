@@ -608,7 +608,7 @@ impl PyMatrix {
                 _ => a.ring.code() + ", ",
             };
             // The ring stands in front, so that a number modulo n needs nothing but the number.
-            let is_residue = matches!(kind, Kind::Residues(_) | Kind::Prime(_)) && variables == Variables::None;
+            let is_residue = matches!(kind, Kind::Residues(_) | Kind::Prime(_) | Kind::OnGpu(_)) && variables == Variables::None;
             let show = |x: &_| if is_residue { a.ring.text(x) } else { a.ring.show_element(x) };
             match a.matrix.entries() {
                 [] => format!("Matrix({ring}{}, {}, [])", a.matrix.rows(), a.matrix.columns()),
