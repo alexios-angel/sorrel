@@ -1,0 +1,211 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# ///
+"""Tests Sorrel on every platform that this machine can run, and compiles it for some others.
+
+Other processors are emulated by QEMU in a podman image, which the first run makes. The table says
+for each platform how it was tested. What the tests printed is in `target/platforms`.
+"""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import container  # noqa: E402
+import windows  # noqa: E402
+
+FOLDER = container.TARGET / "platforms"
+LIB32 = "/usr/i686-linux-gnu/lib"
+# What runs a program for this platform: an emulator, or the loader for programs with 32 bits, which
+# an x86-64 processor runs by itself.
+EMULATORS = {
+    "aarch64-unknown-linux-gnu": "qemu-aarch64 -L /usr/aarch64-linux-gnu",
+    "armv7-unknown-linux-gnueabihf": "qemu-arm -L /usr/arm-linux-gnueabihf",
+    "i686-unknown-linux-gnu": f"{LIB32}/ld-linux.so.2 --library-path {LIB32}",
+    "riscv64gc-unknown-linux-gnu": "qemu-riscv64 -L /usr/riscv64-linux-gnu",
+    "s390x-unknown-linux-gnu": "qemu-s390x -L /usr/s390x-linux-gnu",
+}
+# So many seconds may the tests in one file take. After that they are too slow, and not wrong.
+PATIENCE = 1200
+
+# What was tested, and what is wrong with it.
+Outcome = tuple[str, list[str]]
+
+
+def run(name: str, command: list[str], **more: str) -> tuple[str, int]:
+    """Run a command. Returns what it printed, which is added to the log, and its exit code."""
+    with (FOLDER / f"{name}.log").open("a+") as log:
+        start = log.tell()
+        code = subprocess.run(command, cwd=ROOT, env=os.environ | more, stdout=log,
+                              stderr=subprocess.STDOUT, check=False).returncode  # fmt: skip
+        log.seek(start)
+        return log.read(), code
+
+
+def log(name: str, result: tuple[str, int]) -> tuple[str, int]:
+    """Add what a program on Windows printed to the log."""
+    with (FOLDER / f"{name}.log").open("a") as file:
+        file.write(result[0])
+    return result
+
+
+def read_tests(kind: str, text: str, code: int) -> Outcome:
+    """How many tests passed, and the names of those that failed or took too long."""
+    passed, skipped = (
+        sum(int(count) for count in re.findall(rf"\b(\d+) {word}", text))
+        for word in ("passed", "skipped")
+    )
+    # Rust doesn't know skipped tests. Those that need a GPU pass without one, and print this.
+    silent = len(re.findall(r"^skipped, ", text, re.MULTILINE))
+    faults = re.findall(r"^test (.+) \.\.\. FAILED$", text, re.MULTILINE)
+    faults += re.findall(r"^(?:FAILED|ERROR) (\S+)", text, re.MULTILINE)
+    slow = re.findall(r"rerun pass `(.+)`\s+Caused by:\s.*exit status: 124\)", text)
+    slow += re.findall(r"^too slow: (.+)$", text, re.MULTILINE)
+    faults += [f"too slow: {name}" for name in slow]
+    if not faults and (code or not passed):
+        faults = ["it failed before or after the tests, see target/platforms"]
+    note = f" ({skipped + silent} skipped)" if skipped + silent else ""
+    return f"{passed - silent} {kind} tests{note}", faults
+
+
+def in_container(
+    name: str, memory: str, command: list[str], *options: str, target: str = "/target"
+) -> tuple[str, int]:
+    """Run a command in the image with the compilers, which can't change anything here."""
+    folders = [f"{ROOT}:/sorrel:ro", f"sorrel-platforms:{target}", "sorrel-crates:/cargo/registry"]
+    podman = ["podman", "run", "--rm", "--init", f"--memory={memory}", f"--memory-swap={memory}",
+              *(f"--volume={folder}" for folder in folders), "--workdir=/sorrel",
+              f"--env=CARGO_TARGET_DIR={target}", "--env=CARGO_BUILD_JOBS=2",
+              # The disk is full soon enough with six platforms on it.
+              "--env=CARGO_PROFILE_DEV_DEBUG=false",
+              *options, "sorrel-platforms", *command]  # fmt: skip
+    return run(name, podman)
+
+
+def test_here(march: str, name: str) -> Outcome:
+    """All tests on this processor, with code for a certain level of x86-64."""
+    target, flags = FOLDER / march, f"-C target-cpu={march}"
+    cargo = ["cargo", "test", "--locked", "--workspace", "--no-fail-fast", f"--target-dir={target}",
+             "--", "--show-output"]  # fmt: skip
+    rust, faults = read_tests("Rust", *run(name, cargo, RUSTFLAGS=flags))
+    # It is the wheel that users get, with both builds in it, but made in less time.
+    build = ["tools/wheels.py", "--profile=dev", f"--target-dir={FOLDER / 'wheel'}",
+             f"--out={FOLDER / 'dist'}"]  # fmt: skip
+    if run(name, build)[1]:
+        return rust, [*faults, "the wheel was not built"]
+    [wheel] = (FOLDER / "dist").glob("*.whl")
+    pytest = ["uv", "run", "--isolated", "--locked", "--only-dev", f"--with={wheel}",
+              "pytest", "-q"]  # fmt: skip
+    python, more = read_tests("Python", *run(name, pytest, SORREL_BUILD=march))
+    return f"{rust}, {python}", faults + more
+
+
+def test_emulated(emulator: str, memory: str, name: str) -> Outcome:
+    """The Rust tests in an emulator. PyO3 would need a Python for that processor."""
+    runner = f"CARGO_TARGET_{name.upper().replace('-', '_')}_RUNNER"
+    options = [f"--env={runner}=timeout {PATIENCE} {emulator}", f"--env=EMULATOR={emulator}",
+               "--env=RUST_TEST_THREADS=4"]  # fmt: skip
+    cargo = ["cargo", "test", "--locked", "--workspace", "--exclude=sorrel-py", "--no-fail-fast",
+             f"--target={name}", "--", "--show-output"]  # fmt: skip
+    return read_tests("Rust", *in_container(name, memory, cargo, *options))
+
+
+def test_windows(memory: str, name: str) -> Outcome:
+    """Compile in the container, and test on Windows, with a wheel for its Python."""
+    with windows.folder() as folder:
+        target = windows.path_in_container(folder)
+        options = [f"--volume={folder}:/windows"]
+        cargo = [
+            "cargo",
+            "test",
+            "--locked",
+            "--workspace",
+            "--exclude=sorrel-py",
+            f"--target={name}",
+        ]
+        collect = f"--env=CARGO_TARGET_{name.upper().replace('-', '_')}_RUNNER=collect"
+        if in_container(name, memory, cargo, collect, *options, target=target)[1]:
+            return "nothing", ["it does not compile"]
+        rust, faults = read_tests("Rust", *log(name, windows.test_rust(folder)))
+        if not windows.has_uv():
+            return f"{rust}. For the Python tests, Windows needs uv", faults
+        wheel = ["uv", "run", "-q", "--no-project", "python", "tools/wheels.py", "--profile=dev",
+                 f"--target={name}", "--out=/windows"]  # fmt: skip
+        if in_container(name, memory, wheel, *options, target=target)[1]:
+            return rust, [*faults, "the wheel was not built"]
+        python, more = read_tests("Python", *log(name, windows.test_python(folder)))
+        return f"{rust}, {python} with both builds", faults + more
+
+
+def compile_only(memory: str, name: str) -> Outcome:
+    """See that the compiler accepts everything, the tests included."""
+    cargo = ["cargo", "check", "--locked", "--workspace", "--tests", f"--target={name}"]
+    code = in_container(name, memory, cargo)[1]
+    return "nothing", ["it does not compile"] if code else []
+
+
+def oldest_compiler(version: str, name: str) -> Outcome:
+    """See that the oldest version of Rust that Cargo.toml promises still takes the code."""
+    cargo = ["cargo", f"+{version}", "check", "--locked", "--workspace",
+             f"--target-dir={FOLDER / name}"]  # fmt: skip
+    return "nothing", ["it does not compile"] if run(name, cargo)[1] else []
+
+
+def platforms(memory: str) -> dict[str, tuple[str, Callable[[str], Outcome]]]:
+    """For each platform, how it is tested and the function that does it."""
+    settings = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]
+    oldest = settings["rust-version"]
+    return {
+        "x86-64": ("here, with code for any such processor", partial(test_here, "x86-64")),
+        "x86-64-v3": ("here, with AVX2", partial(test_here, "x86-64-v3")),
+        **{
+            name: ("emulated by QEMU" if "qemu" in emulator else "here, in 32-bit mode",
+                   partial(test_emulated, emulator, memory))
+            for name, emulator in EMULATORS.items()
+        },
+        "x86_64-pc-windows-gnu": (
+            ("on Windows, around this Linux", partial(test_windows, memory)) if windows.is_here()
+            else ("it needs Windows", partial(compile_only, memory))),
+        "aarch64-apple-darwin": ("it needs a Mac", partial(compile_only, memory)),
+        "x86_64-apple-darwin": ("it needs a Mac", partial(compile_only, memory)),
+        "aarch64-pc-windows-msvc": ("it needs Windows on ARM", partial(compile_only, memory)),
+        f"rust-{oldest}": ("the oldest compiler", partial(oldest_compiler, f"{oldest}.0")),
+    }  # fmt: skip
+
+
+def main() -> None:
+    """Test the chosen platforms, one after the other, and print a row for each."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("words", nargs="*", help="only platforms with one of these in their names")
+    parser.add_argument("--memory", default="2500m", help="the most that the container may use")
+    options = parser.parse_args()
+    known = platforms(options.memory)
+    chosen = [name for name in known if any(word in name for word in options.words or [""])]
+    if not chosen:
+        parser.error(f"known platforms: {', '.join(known)}")
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    container.run([str(ROOT / "tools/platforms/build")])
+    print("| Platform | How | Tested | Result |\n|---|---|---|---|", flush=True)
+    failed = False
+    for name in chosen:
+        (FOLDER / f"{name}.log").unlink(missing_ok=True)
+        how, test = known[name]
+        tested, faults = test(name)
+        well = "it compiles" if tested == "nothing" else "right"
+        print(f"| {name} | {how} | {tested} | {', '.join(faults) or well} |", flush=True)
+        failed = failed or bool(faults)
+    sys.exit(failed)
+
+
+if __name__ == "__main__":
+    main()

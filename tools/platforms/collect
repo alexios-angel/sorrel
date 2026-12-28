@@ -1,0 +1,14 @@
+#!/bin/sh -e
+# Copies a test program to /windows instead of running it, because it has to run on Windows. Programs from
+# the target folder keep their places in it, together with the programs that they start. Those of the
+# examples in the documentation are all called the same, so they get new names.
+case $1 in
+"$CARGO_TARGET_DIR"/*)
+    folder=$(dirname "${1#"$CARGO_TARGET_DIR"/}")
+    # Cargo promises the tests a folder for their files, beside the one with all programs.
+    mkdir -p "/windows/$folder" "/windows/$folder/../../tmp"
+    cp "$1" "/windows/$folder"
+    cp "$(dirname "$1")"/../*.exe "/windows/$folder/.." 2>/dev/null || true
+    ;;
+*) cp "$1" "$(mktemp --suffix=.exe /windows/examples-XXXXXX)" ;;
+esac

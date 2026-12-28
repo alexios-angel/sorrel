@@ -1,0 +1,6 @@
+#!/bin/sh -e
+# Builds the image with the compilers for other platforms, with the same version of Rust as on this machine.
+# It needs podman, and downloads about 800 MB the first time.
+cd "$(dirname "$0")"
+rust=$(rustc --version | cut -d' ' -f2)
+podman build --memory=2g --memory-swap=2g --quiet --build-arg "RUST=$rust" --tag sorrel-platforms "$@" . > /dev/null

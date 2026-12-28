@@ -3,6 +3,7 @@
 import doctest
 import inspect
 import re
+import signal
 import sys
 from pathlib import Path
 
@@ -92,6 +93,7 @@ def test_there_is_no_prototype_left():
     assert not [name for name in vars(prototype) if not name.startswith("__")]
 
 
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="Windows has no alarm for examples")
 def test_the_script_for_sympys_examples_sorts_them_well():
     text = """
     >>> from sympy.polys import QQ, Matrix

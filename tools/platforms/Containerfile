@@ -1,0 +1,21 @@
+# Compilers for other processors and other systems, and emulators for the former. The script `build` makes this
+# image, so that nothing has to be installed on the machine itself.
+FROM docker.io/library/debian:13-slim
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev \
+    qemu-user gcc-mingw-w64-x86-64-win32 \
+    gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross \
+    gcc-i686-linux-gnu libc6-dev-i386-cross gcc-riscv64-linux-gnu libc6-dev-riscv64-cross \
+    gcc-s390x-linux-gnu libc6-dev-s390x-cross > /dev/null
+ENV RUSTUP_HOME=/rustup CARGO_HOME=/cargo PATH=/cargo/bin:/usr/bin:/bin
+ARG RUST
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -q -y --profile minimal --default-toolchain "$RUST" --target \
+    aarch64-unknown-linux-gnu,armv7-unknown-linux-gnueabihf,i686-unknown-linux-gnu,riscv64gc-unknown-linux-gnu,s390x-unknown-linux-gnu,x86_64-pc-windows-gnu,aarch64-apple-darwin,x86_64-apple-darwin,aarch64-pc-windows-msvc
+ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+    CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc \
+    CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=i686-linux-gnu-gcc \
+    CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER=riscv64-linux-gnu-gcc \
+    CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_LINKER=s390x-linux-gnu-gcc
+# For wheels.
+COPY --from=ghcr.io/astral-sh/uv:0.12.9 /uv /uvx /usr/bin/
+RUN uv tool install -q maturin==1.17.1
+COPY collect /usr/bin/
