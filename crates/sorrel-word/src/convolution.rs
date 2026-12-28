@@ -96,9 +96,10 @@ impl<A: Arithmetic> Engine<A> {
         Engine { tables, points }
     }
 
-    /// The bytes for the lists of values, which are by far the largest part.
+    /// The bytes for the lists of values, which are by far the largest part. A program with addresses of
+    /// 32 bits can hold factors for which these are too many to be counted.
     fn bytes(coefficients: usize, primes: usize) -> usize {
-        (primes + 2) * length(coefficients) * size_of::<A::Value>()
+        length(coefficients).saturating_mul((primes + 2) * size_of::<A::Value>())
     }
 
     fn values(
@@ -503,6 +504,11 @@ mod tests {
                 check_mod::<Whole>(&mut random, &m, lengths);
             }
         }
+    }
+
+    #[test]
+    fn the_room_for_a_product_never_wraps_around() {
+        assert_eq!(Engine::<Whole>::bytes(usize::MAX / 8, 3), usize::MAX);
     }
 
     fn schoolbook(a: &[u64], b: &[u64]) -> Vec<u64> {
