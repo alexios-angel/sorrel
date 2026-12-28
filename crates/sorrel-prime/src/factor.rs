@@ -6,6 +6,7 @@
 use crate::powers::perfect_power;
 use crate::primality::{Primality, probable_primality};
 use crate::proof::is_prime;
+use crate::sieve::Primes;
 use crate::siqs::find_factor;
 use crate::word::{DIVISORS, factor_word};
 use sorrel_base::{Error, Limits, Result};
@@ -56,6 +57,63 @@ pub fn factor_probable(n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64
     Ok(factors)
 }
 
+/// The primes of a number up to a limit, with whatever is left over at the end.
+///
+/// Only the primes up to `limit` are divided out, so the last factor can be composite. A leftover
+/// that is a perfect power is split into its base, because that costs almost nothing.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_int::Integer;
+/// let n = Integer::from(10_000_000_001u64);
+/// let found = sorrel_prime::factor_to_limit(&n, 200, &Limits::none()).unwrap();
+/// let parts: Vec<(i64, u64)> = found.iter().map(|(p, e)| (p.to_i64().unwrap(), *e)).collect();
+/// assert_eq!(parts, [(101, 1), (99_009_901, 1)]);
+/// ```
+pub fn factor_to_limit(n: &Integer, limit: u64, limits: &Limits) -> Result<Vec<(Integer, u64)>> {
+    if n.is_zero() {
+        return Err(Error::invalid("the factors of zero"));
+    }
+    let mut found = Vec::new();
+    let mut rest = n.abs();
+    for prime in Primes::new(2, limit.saturating_add(1), limits) {
+        let prime = prime?;
+        let exponent = remove(&mut rest, prime)?;
+        if exponent > 0 {
+            found.push((Integer::from(prime), exponent));
+        }
+        if rest.is_one() {
+            break;
+        }
+    }
+    let mut work = vec![(rest, 1)];
+    while let Some((number, multiplicity)) = work.pop() {
+        limits.check()?;
+        keep_leftover(number, multiplicity, &mut found, &mut work, limits)?;
+    }
+    merge(&mut found);
+    Ok(found)
+}
+
+/// What is left when the small primes are out: a perfect power becomes its base, and everything
+/// else is a factor as it is, prime or not.
+fn keep_leftover(
+    number: Integer,
+    multiplicity: u64,
+    found: &mut Vec<(Integer, u64)>,
+    work: &mut Vec<(Integer, u64)>,
+    limits: &Limits,
+) -> Result<()> {
+    if number.is_one() {
+        return Ok(());
+    }
+    match perfect_power(&number, limits)? {
+        Some((base, degree)) => work.push((base, multiplicity * degree)),
+        None => found.push((number, multiplicity)),
+    }
+    Ok(())
+}
+
 /// The probable primes of a number with their exponents, ascending.
 pub(crate) fn split(n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64)>> {
     if n.is_zero() {
@@ -69,6 +127,12 @@ pub(crate) fn split(n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64)>>
         limits.check()?;
         split_one(number, multiplicity, &mut found, &mut work, limits)?;
     }
+    merge(&mut found);
+    Ok(found)
+}
+
+/// Sorts the factors and adds up the exponents of those that are equal.
+fn merge(found: &mut Vec<(Integer, u64)>) {
     found.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     found.dedup_by(|later, kept| {
         later.0 == kept.0 && {
@@ -76,7 +140,6 @@ pub(crate) fn split(n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64)>>
             true
         }
     });
-    Ok(found)
 }
 
 /// Divides out the primes below 2048, which is cheap for a number of any size. The primes between
@@ -198,5 +261,29 @@ mod tests {
         assert!(factor(&Integer::ZERO, &Limits::none()).is_err());
         assert!(check(&Integer::ONE).is_empty());
         assert!(check(&Integer::from(-1)).is_empty());
+    }
+
+    #[test]
+    fn factors_up_to_a_limit() {
+        let none = Limits::none();
+        let value = |n: &Integer| n.to_i64().unwrap();
+        // The last factor is left as it is, composite or not, and 101 comes out as a power.
+        let left = factor_to_limit(&Integer::from(10_000_000_001u64), 200, &none).unwrap();
+        assert_eq!(
+            left.iter().map(|(p, e)| (value(p), *e)).collect::<Vec<_>>(),
+            [(101, 1), (99_009_901, 1)]
+        );
+        let power = Integer::from(101).power(7) * 3;
+        let parts = factor_to_limit(&power, 5, &none).unwrap();
+        assert_eq!(
+            parts.iter().map(|(p, e)| (value(p), *e)).collect::<Vec<_>>(),
+            [(3, 1), (101, 7)]
+        );
+        // Below the limit everything is prime, as in a full factorization.
+        for n in 1i64..200 {
+            let found = factor_to_limit(&Integer::from(n), 200, &none).unwrap();
+            assert_eq!(found, factor(&Integer::from(n), &none).unwrap(), "{n}");
+        }
+        assert!(factor_to_limit(&Integer::ZERO, 10, &none).is_err());
     }
 }
