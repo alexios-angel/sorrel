@@ -34,6 +34,7 @@ mod rationals;
 mod resultant;
 mod ring;
 mod search;
+mod shifts;
 mod sums;
 mod symmetric;
 mod terms;
