@@ -4,12 +4,21 @@ use super::{Integer, Large, Small};
 use crate::digits::{
     add, add_multiple, add_to, compare, multiply, shift_left, square, subtract, subtract_from, trim,
 };
-use sorrel_base::{Error, Limits, Result, Stop, unlimited};
+use sorrel_base::{Error, Limits, Result, Room, Stop, unlimited};
 use std::cmp::Ordering;
 use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Shl, Shr, Sub, SubAssign};
 
 /// A product of up to this many digits is made in a register's neighbourhood, without a block.
 const SHORT: usize = 16;
+
+/// Asks for the memory of a number with this many digits. An index has to be able to count its bits, or
+/// `bits` would be wrong. Only where addresses have 32 bits is there enough memory for a longer one.
+fn room(digits: usize, limits: &Limits) -> Result<Room> {
+    if digits > usize::MAX / 128 {
+        return Err(Error::Stopped(Stop::Memory));
+    }
+    limits.room(8 * digits)
+}
 
 impl Integer {
     /// Makes this number `a + b`, in its old memory if that is large enough.
@@ -85,7 +94,7 @@ impl Integer {
         let (mut x, mut y) = (0, 0);
         let ((s, a), (t, b)) = (a.view(&mut x), b.view(&mut y));
         let digits = a.len() + b.len();
-        let _room = limits.room(8 * digits)?;
+        let _room = room(digits, limits)?;
         let mut words = self.take_block(digits);
         if is_square {
             square(&mut words[1..=digits], a, limits)?;
@@ -235,7 +244,7 @@ impl Integer {
                 return Ok(Integer::ZERO);
             }
             let count = digits.len() + places + 1;
-            let _room = limits.room(8 * count)?;
+            let _room = room(count, limits)?;
             let mut words: Vec<u64> = Vec::new();
             words.try_reserve_exact(count + 1).map_err(|_| Error::Stopped(Stop::Memory))?;
             words.resize(count + 1, 0);
