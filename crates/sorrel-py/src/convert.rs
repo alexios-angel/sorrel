@@ -503,13 +503,65 @@ fn no_place(f: String, ring: String) -> Error {
 }
 
 /// The polynomial with these exponents and coefficients.
-fn from_sparse<R: Ring>(ring: &PolyRing<R>, terms: Vec<(u64, R::Element)>) -> Result<Poly<R>> {
-    let length = terms.iter().map(|(e, _)| e + 1).max().unwrap_or(0);
+pub fn from_sparse<R: Ring>(ring: &PolyRing<R>, terms: Vec<(u64, R::Element)>) -> Result<Poly<R>> {
+    let base = ring.base();
+    let length = terms.iter().map(|(e, _)| e.saturating_add(1)).max().unwrap_or(0);
     let length = usize::try_from(length).unwrap_or(usize::MAX);
     let _room = Limits::none().room(length.saturating_mul(size_of::<R::Element>()))?;
-    let mut list = vec![ring.base().zero(); length];
-    terms.into_iter().for_each(|(e, c)| list[e as usize] = c);
-    Ok(list)
+    let mut list = vec![base.zero(); length];
+    terms.into_iter().for_each(|(e, c)| list[e as usize] = base.add(&list[e as usize], &c));
+    Ok(ring.trim(list))
+}
+
+/// The exponents of each term of a polynomial, and its coefficient. A number has no exponents.
+pub fn terms(value: &Value) -> Result<Vec<(Vec<u64>, Plain)>> {
+    each_several!(Value, value, f => {
+        f.ring.terms(&f.value).map(|(e, c)| Ok((e, f.ring.base().give(c)?))).collect()
+    }, each_poly!(Value, value, f => {
+        let numbers = f.ring.numbers(&f.value)?.into_iter().enumerate().rev();
+        Ok(numbers.map(|(e, c)| (vec![e as u64], c)).collect())
+    }, Ok(vec![(vec![], each!(Value, value, x => x.ring.number(&x.value))?)])))
+}
+
+/// A polynomial in another ring, where its variable i gets the place `places[i]`. `None` is for a variable
+/// that doesn't occur in it.
+pub fn place_variables(f: &Value, places: &[Option<usize>], ring: &AnyRing) -> Result<Value> {
+    let (count, name) = each!(AnyRing, ring, ring => (ring.generators().len(), ring.code()));
+    let no_place =
+        || Error::invalid(format!("a variable of the polynomial has no place in {name}"));
+    let mut placed = Vec::new();
+    for (exponents, number) in terms(f)? {
+        let mut own = vec![0; count];
+        for (i, e) in exponents.into_iter().enumerate().filter(|(_, e)| *e > 0) {
+            let place = places.get(i).copied().flatten().filter(|place| *place < count);
+            own[place.ok_or_else(no_place)?] += e;
+        }
+        placed.push((own, number));
+    }
+    each_several!(AnyRing, ring, ring => {
+        let terms = placed.iter().map(|(e, c)| Ok((e.clone(), ring.base().accept(c)?)));
+        let value = ring.from_terms(terms.collect::<Result<Vec<_>>>()?)?;
+        Ok(Listed::keep(Element { ring: Arc::clone(ring), value }))
+    }, each_poly!(AnyRing, ring, ring => {
+        let terms = placed.iter().map(|(e, c)| Ok((e[0], ring.base().accept(c)?)));
+        let value = from_sparse(ring, terms.collect::<Result<_>>()?)?;
+        Ok(Listed::keep(Element { ring: Arc::clone(ring), value }))
+    }, {
+        let number = placed.into_iter().next().map_or(Plain::Integer(Integer::ZERO), |(_, c)| c);
+        convert(&as_value(number)?, ring)
+    }))
+}
+
+/// A number as a value of its own ring.
+fn as_value(number: Plain) -> Result<Value> {
+    Ok(match number {
+        Plain::Integer(value) => Listed::keep(Element { ring: Arc::new(ZZ), value }),
+        Plain::Fraction(value) => Listed::keep(Element { ring: Arc::new(QQ), value }),
+        Plain::Residue(value, n) => {
+            let ring = LongResiduesModN::new(n)?;
+            Listed::keep(Element { value: ring.integer(&value), ring: Arc::new(ring) })
+        }
+    })
 }
 
 /// The text of a polynomial as Python code. A fraction as the constant term is the last word, and 1/2 is a
