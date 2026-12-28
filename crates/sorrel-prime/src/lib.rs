@@ -8,8 +8,14 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod primality;
 mod sieve;
+mod strong;
 mod word;
 
+pub use primality::{
+    Primality, next_prime_word, next_probable_prime, previous_prime_word, primality,
+    probable_primality,
+};
 pub use sieve::Primes;
 pub use word::factor_word;
