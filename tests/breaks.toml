@@ -338,6 +338,48 @@ new = "entries.chunks_exact_mut(size).for_each(|line| line.swap(top, top));"
 test = "-p sorrel-matrix --lib"
 
 [[mistake]]
+why = "an exponent may take the bit that shows when a sum of exponents is too large"
+file = "crates/sorrel-mpoly/src/packing.rs"
+old = "let bits = (65 - largest.leading_zeros() as usize).max(2);"
+new = "let bits = (64 - largest.leading_zeros() as usize).max(2);"
+test = "-p sorrel-mpoly --test arithmetic"
+
+[[mistake]]
+why = "the fields of the order grevlex become exponents in the wrong direction"
+file = "crates/sorrel-mpoly/src/order.rs"
+old = "for i in (1..fields.len()).rev() {"
+new = "for i in 1..fields.len() {"
+test = "-p sorrel-mpoly --test arithmetic"
+
+[[mistake]]
+why = "a resultant changes its sign whenever the polynomials change places"
+file = "crates/sorrel-mpoly/src/resultant.rs"
+old = "let is_odd = a.len() < b.len() && (a.len() - 1) * (b.len() - 1) % 2 == 1;"
+new = "let is_odd = a.len() < b.len();"
+test = "-p sorrel-mpoly --test resultants"
+
+[[mistake]]
+why = "an exact division by a number doesn't look at the remainder"
+file = "crates/sorrel-mpoly/src/exact.rs"
+old = "if number * self.lead != sum {"
+new = "if number * self.lead != sum && false {"
+test = "-p sorrel-mpoly --test division"
+
+[[mistake]]
+why = "a common divisor forgets the monomial that both polynomials share"
+file = "crates/sorrel-mpoly/src/gcd.rs"
+old = "e * self.steps[variable] + self.lowest[0][variable].min(self.lowest[1][variable])"
+new = "e * self.steps[variable]"
+test = "-p sorrel-mpoly --test divisors"
+
+[[mistake]]
+why = "a derivative multiplies each term by one less than its exponent"
+file = "crates/sorrel-mpoly/src/calculus.rs"
+old = "let factor = self.base().integer(&Integer::from(exponents[i]));"
+new = "let factor = self.base().integer(&Integer::from(exponents[i] - 1));"
+test = "-p sorrel-mpoly --test parts"
+
+[[mistake]]
 why = "the sign of a number is missing in the hash of an answer"
 file = "crates/sorrel-bench/src/run.rs"
 old = "self.put_word(2 * digits.len() as u64 + u64::from(is_negative));"
@@ -387,6 +429,13 @@ new = "[rows, columns] => (columns, rows),"
 test = "pytest tests/test_matrices.py"
 
 [[mistake]]
+why = "a polynomial in one variable goes into every ring in several variables"
+file = "crates/sorrel-py/src/convert.rs"
+old = "(Variables::One(x), Variables::Several(names, _)) => names.contains(x),"
+new = "(Variables::One(_), Variables::Several(names, _)) => !names.is_empty(),"
+test = "pytest tests/test_several.py"
+
+[[mistake]]
 why = "a long call keeps Python to itself"
 file = "crates/sorrel-py/src/work.rs"
 old = "let result = py.detach(|| work(&limits));"
@@ -399,3 +448,260 @@ file = "crates/sorrel-py/src/work.rs"
 old = "const BETWEEN_LOOKS: Duration = Duration::from_millis(50);"
 new = "const BETWEEN_LOOKS: Duration = Duration::from_secs(500);"
 test = "pytest tests/test_limits.py"
+
+[[mistake]]
+why = "equal terms of a sum are subtracted"
+file = "crates/sorrel-expr/src/sum.rs"
+old = "*total = &*total + factor;"
+new = "*total = &*total - factor;"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "sqrt(x**2) becomes x for every x"
+file = "crates/sorrel-expr/src/power.rs"
+old = "e.abs() < Fraction::ONE);"
+new = "e.abs() < Fraction::from(3));"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "the root of a product with two negative factors is taken apart without a change of sign"
+file = "crates/sorrel-expr/src/power.rs"
+old = "outside.push(factor.negated()?);"
+new = "outside.push(factor);"
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "repeated squaring multiplies at the wrong places"
+file = "crates/sorrel-expr/src/expand.rs"
+old = "if exponent >> place & 1 == 1 {"
+new = "if exponent >> place & 1 == 0 {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "one term of a derivative is left out"
+file = "crates/sorrel-expr/src/change.rs"
+old = "for (place, factor) in self.factors.iter().enumerate() {"
+new = "for (place, factor) in self.factors.iter().enumerate().skip(1) {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "brackets around a sum in a product are missing"
+file = "crates/sorrel-expr/src/print.rs"
+old = "if strength(e) > outside || is_call {"
+new = "if strength(e) >= outside || is_call || e.is_sum() {"
+test = "-p sorrel-expr --tests"
+
+[[mistake]]
+why = "a part of a product is replaced once too often"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "let used = old.power(&Expr::integer(-&count), limits)?;"
+new = "let used = old.power(&Expr::integer(-Integer::ONE), limits)?;"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "a power with a fraction in the exponent is replaced for every base"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "let is_same = times.to_integer().is_some()"
+new = "let is_same = !times.is_zero()"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "a common denominator doesn't grow with the powers in it"
+file = "crates/sorrel-expr/src/together.rs"
+old = "*most = (*most).clone().max(exponent.clone());"
+new = "*most = (*most).clone().max(Integer::ONE);"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "the common factor of two terms has the larger power"
+file = "crates/sorrel-expr/src/together.rs"
+old = "own.min(b.get(base)?)"
+new = "own.max(b.get(base)?)"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "collected terms after the first are lost"
+file = "crates/sorrel-expr/src/collect.rs"
+old = """
+        terms.push(rest);
+"""
+new = """
+        terms.truncate(0);
+        terms.push(rest);
+"""
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "collect takes every power although it was asked for one"
+file = "crates/sorrel-expr/src/collect.rs"
+old = "(!exact || factor.number == one.number)"
+new = "(exact || factor.number == one.number)"
+test = "-p sorrel-expr --test sympy"
+
+[[mistake]]
+why = "simultaneous replacements happen one after the other"
+file = "crates/sorrel-expr/src/substitute.rs"
+old = "if at_the_same_time { &place(i) } else { new }"
+new = "if at_the_same_time { new } else { new }"
+test = "pytest tests/test_expressions.py"
+
+[[mistake]]
+why = "a base below the fraction line comes back with the wrong sign"
+file = "crates/sorrel-expr/src/power.rs"
+old = "Ok((Expr::integer(x.denominator().clone()), exponent.negated()?))"
+new = "Ok((Expr::integer(x.denominator().clone()), exponent.clone()))"
+test = "-p sorrel-expr --test values"
+
+[[mistake]]
+why = "the operands of a difference change places in Python"
+file = "crates/sorrel-py/src/expression.rs"
+old = "self.operate(other, true, |a, b, _| a.minus(b))"
+new = "self.operate(other, false, |a, b, _| a.minus(b))"
+test = "pytest tests/test_expressions.py"
+
+[[mistake]]
+why = "a derivative that is taken several times is taken once"
+file = "crates/sorrel-py/src/expression.rs"
+old = "(0..*times).map(move |_| x)"
+new = "(0..*times.min(&1)).map(move |_| x)"
+test = "pytest tests/test_expressions.py"
+
+[[mistake]]
+why = "a symbol forgets in Python what is known about it"
+file = "crates/sorrel-py/src/expression.rs"
+old = "Expr::symbol_with(name, read_facts(assumptions)?)"
+new = "Expr::symbol_with(name, read_facts(assumptions).map(|_| Facts::default())?)"
+test = "pytest tests/test_expressions.py"
+
+[[mistake]]
+why = "x10 comes before x2 when the generators are sorted"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "(place.unwrap_or(usize::MAX), name.to_owned(), index)"
+new = "(place.unwrap_or(usize::MAX), text.clone(), index)"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
+why = "a root of a generator gets into a coefficient"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "self.given.iter().any(|generator| factor.contains(generator))"
+new = "self.given.iter().any(|generator| factor == generator)"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
+why = "the power of a symbol gets lost when a product is multiplied out"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "exponents[place] = exponent.map_or(1, whole)"
+new = "exponents[place] = exponent.map_or(1, |_| 1)"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
+why = "the last of an odd number of parts gets lost when they are added in pairs"
+file = "crates/sorrel-expr/src/polynomials.rs"
+old = "parts = parts.chunks(2).map(add).collect();"
+new = "parts = parts.chunks_exact(2).map(add).collect();"
+test = "-p sorrel-expr --test polynomials"
+
+[[mistake]]
+why = "the bound for the coefficients of a factor forgets the binomial coefficient"
+file = "crates/sorrel-factor/src/integers.rs"
+old = "Ok(binomial(degree, degree / 2) * norm(f, limits)?)"
+new = "norm(f, limits)"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a power of x loses its exponent"
+file = "crates/sorrel-factor/src/integers.rs"
+old = "factors.push((ring.generator(), zeros));"
+new = "factors.push((ring.generator(), 1));"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the cofactors of a Hensel step are lifted towards 0 in place of 1"
+file = "crates/sorrel-factor/src/hensel.rs"
+old = "let error = excess(&ring, &[Integer::ONE], &sum, m);"
+new = "let error = excess(&ring, &[Integer::ZERO], &sum, m);"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the test of power sums forgets how far the roots can be from 0"
+file = "crates/sorrel-factor/src/recombine.rs"
+old = "let slack = width + chosen.len() as u64;"
+new = "let slack = chosen.len() as u64;"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the degrees that factors modulo a prime allow count each degree only once"
+file = "crates/sorrel-factor/src/images.rs"
+old = "for _ in 0..(product.len() - 1) / d {"
+new = "for _ in 0..1 {"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "every root is counted once"
+file = "crates/sorrel-factor/src/roots.rs"
+old = "(root, 1 + higher)"
+new = "(root, 1)"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the exponents of p-th powers are added in place of multiplied"
+file = "crates/sorrel-factor/src/square_free.rs"
+old = "scale.checked_mul(p)"
+new = "scale.checked_add(p)"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a polynomial counts as cyclotomic by its degree alone"
+file = "crates/sorrel-factor/src/cyclotomic.rs"
+old = "if phi == degree && cyclotomic(n as u64, limits)? == f {"
+new = "if phi == degree {"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the unit of a square-free factorisation over QQ misses the powers"
+file = "crates/sorrel-py/src/factor.rs"
+old = "QQ.power(&top, u64::try_from(exponent).unwrap_or(u64::MAX))"
+new = "top.clone()"
+test = "pytest tests/test_factor.py"
+
+[[mistake]]
+why = "a factorisation is shown without its exponents"
+file = "crates/sorrel-py/src/factor.rs"
+old = "if exponent == 1 { text }"
+new = "if exponent > 0 { text }"
+test = "pytest tests/test_factor.py"
+
+[[mistake]]
+why = "a lattice with up to three sets of equal columns counts as one irreducible factor"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "if sets.len() == 1 {"
+new = "if sets.len() <= 3 {"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the sets of equal columns of the lattice look at the first row only"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "let column: Vec<&Integer> = self.rows.iter().map(|row| &row[i]).collect();"
+new = "let column: Vec<&Integer> = self.rows.iter().take(1).map(|row| &row[i]).collect();"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the bound of a coefficient of (f / h) h' forgets that h has many roots"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "let degree = Integer::from(f.len() - 1);"
+new = "let degree = Integer::ONE;"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the last factor found by the knapsack is the largest product, not what is left"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "candidates.pop();"
+new = ""
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the rows of the irreducible factors may only be as long as that of one factor modulo p"
+file = "crates/sorrel-factor/src/knapsack.rs"
+old = "let bound = &Integer::from(count) << (2 * weight);"
+new = "let bound = &Integer::ONE << (2 * weight);"
+test = "-p sorrel-factor --tests"

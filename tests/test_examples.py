@@ -51,7 +51,7 @@ def test_everything_that_can_be_called_has_an_example():
         and not isinstance(thing, _native.Ring)
         and ">>>" not in (thing.__doc__ or "")
     ]
-    assert without == ["LimitReached", "Unsupported"]
+    assert without == ["LimitReached", "SympifyError", "Unsupported"]
 
 
 def test_readme():
@@ -106,7 +106,7 @@ def test_the_script_for_sympys_examples_sorts_them_well():
     ZeroDivisionError: division by zero
     >>> unknown
     1
-    >>> y = QQ["x", "y"].gen()
+    >>> y = QQ["x"]["y"].gen()
     >>> y
     y
     """

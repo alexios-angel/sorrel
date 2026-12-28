@@ -51,7 +51,8 @@ pub fn read(object: &Bound<'_, PyAny>) -> PyResult<Option<Value>> {
     Ok(None)
 }
 
-fn fraction_type(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+/// Python's class for fractions.
+pub fn fraction_type(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
     py.import("fractions")?.getattr("Fraction")
 }
 

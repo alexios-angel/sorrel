@@ -31,10 +31,10 @@ def build_program(setting: str) -> None:
         RUSTFLAGS=f"-C target-cpu={MARCH[setting]}")  # fmt: skip
 
 
-def build_package(setting: str) -> None:
+def build_package(setting: str, profile: str = "release") -> None:
     """Build the Python package, and unpack it."""
     wheels = folder(setting) / "wheels"
-    run(["uvx", "-q", "maturin", "build", "--locked", "--release", "-q",
+    run(["uvx", "-q", "maturin", "build", "--locked", f"--profile={profile}", "-q",
          "--target-dir", str(folder(setting)), "--out", str(wheels)],
         RUSTFLAGS=f"-C target-cpu={MARCH[setting]}")  # fmt: skip
     newest = max(wheels.glob("*.whl"), key=lambda path: path.stat().st_mtime)

@@ -1,18 +1,20 @@
 //! What polynomials can do besides the operators.
 
 use crate::convert::{Convert, Numbers, common, convert, with_quotients};
-use crate::element::{Answer, PyElement, with_value, wrap};
+use crate::element::{Answer, PyElement, read_value, with_value, wrap};
 use crate::errors::Failure;
+use crate::factor::{self, Factors, PyFactorization};
 use crate::numbers::write_integer;
 use crate::operators::{move_together, ring_of};
 use crate::ring::{element, elements};
-use crate::rings::{Element, Listed, Value, each_poly};
+use crate::rings::{Element, Listed, Value, Variables, each, each_poly};
+use crate::several::{PyMPolynomial, with_terms};
 use crate::work::{read_limits, run};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyIterator, PyList, PyTuple};
+use pyo3::types::{PyDict, PyIterator, PyList, PyString, PyTuple};
 use sorrel_base::{Error, Limits, Result};
-use sorrel_finite::{ExtensionField, SmallField, is_irreducible};
+use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::{Fraction, Integer};
 use sorrel_poly::{Poly, PolyRing};
 use sorrel_ring::{
@@ -51,16 +53,13 @@ pub trait Divisors: Numbers {
     fn discriminant(ring: &PolyRing<Self>, _: &Poly<Self>, _: &Limits) -> Result<Self::Element> {
         Err(refusal(ring, "discriminants"))
     }
-    fn is_irreducible(ring: &PolyRing<Self>, _: &Poly<Self>, _: &Limits) -> Result<bool> {
-        Err(refusal(ring, "the test for factors"))
-    }
     /// The content, and the polynomial divided by it.
     fn primitive(ring: &PolyRing<Self>, _: &Poly<Self>) -> Result<(Self::Element, Poly<Self>)> {
         Err(refusal(ring, "the content of a polynomial"))
     }
 }
 
-fn refusal<R: Numbers>(ring: &PolyRing<R>, what: &str) -> Error {
+pub fn refusal<R: Numbers>(ring: &PolyRing<R>, what: &str) -> Error {
     Error::unsupported(format!("{what} in {}[{:?}]", ring.base().name(), ring.variable()))
 }
 
@@ -114,13 +113,6 @@ macro_rules! finite_fields {
         impl Divisors for $field {
             by_coefficients!();
             by_euclid!();
-            fn is_irreducible(
-                ring: &PolyRing<Self>,
-                f: &Poly<Self>,
-                limits: &Limits,
-            ) -> Result<bool> {
-                is_irreducible(ring, f, limits)
-            }
         }
     )*};
 }
@@ -176,10 +168,26 @@ macro_rules! with_poly {
     };
 }
 
-/// Both polynomials in one ring.
+/// Both polynomials in one ring, which has only one variable.
 fn both<'py>(own: &Bound<'py, PyPolynomial>, other: &Bound<'py, PyAny>) -> PyResult<[Value; 2]> {
-    let both = with_value(other, |other| move_together(value(own), other))?;
-    both.ok_or_else(|| PyTypeError::new_err(format!("{other} is not a polynomial")))
+    let both = move_together(value(own), &read_value(other)?)?;
+    if each_poly!(Value, &both[0], _f => true, false) {
+        return Ok(both);
+    }
+    let ring = each!(AnyRing, &ring_of(&both[0]), ring => ring.code());
+    Err(Failure(Error::unsupported(format!("this method for polynomials in {ring}"))).into())
+}
+
+/// This polynomial in the ring that it meets the other one in, if the other one has several variables.
+fn in_several<'py>(
+    own: &Bound<'py, PyPolynomial>,
+    other: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyMPolynomial>>> {
+    if !other.is_instance_of::<PyMPolynomial>() {
+        return Ok(None);
+    }
+    let [own, _] = move_together(value(own), &read_value(other)?)?;
+    Ok(Some(wrap(other.py(), own)?.cast_into()?))
 }
 
 /// The coefficients of a polynomial that is known to be from this ring.
@@ -188,7 +196,7 @@ fn same<'a, R: Listed>(_: &Element<R>, other: &'a Value) -> &'a R::Element {
     &R::find(other).unwrap_or_else(|| unreachable!("a polynomial from another ring")).value
 }
 
-fn constant<R: Listed>(ring: &R, value: R::Element) -> Value {
+pub fn constant<R: Listed>(ring: &R, value: R::Element) -> Value {
     Listed::keep(Element { ring: Arc::new(ring.clone()), value })
 }
 
@@ -271,6 +279,9 @@ impl PyPolynomial {
         other: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
+        if let Some(own) = in_several(own, other)? {
+            return PyMPolynomial::gcd(&own, other, limits);
+        }
         let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
         wrap(
             py,
@@ -293,6 +304,9 @@ impl PyPolynomial {
         other: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
+        if let Some(own) = in_several(own, other)? {
+            return PyMPolynomial::lcm(&own, other, limits);
+        }
         let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
         wrap(
             py,
@@ -340,6 +354,11 @@ impl PyPolynomial {
         other: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
+        if let Some(among) = in_several(own, other)? {
+            // It is about the variable of this polynomial.
+            let x = with_poly!(value(own), f => PyString::new(own.py(), f.ring.variable()));
+            return PyMPolynomial::resultant(&among, other, Some(&x), limits);
+        }
         let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
         wrap(
             py,
@@ -371,17 +390,123 @@ impl PyPolynomial {
         )
     }
 
-    /// Whether this can't be written as a product of polynomials of lower degree, over a finite field.
+    /// Whether this can't be written as a product of polynomials of lower degree. Constants can't be
+    /// written as such a product, but they don't count. Over ZZ, a common factor of the coefficients
+    /// doesn't count either.
     ///
-    /// >>> from sorrel import GF
+    /// >>> from sorrel import GF, ZZ
     /// >>> x = GF(7)["x"].gen()
-    /// >>> (x**2 + 1).is_irreducible(), (x**2 - 1).is_irreducible()
-    /// (True, False)
+    /// >>> (x**2 + 1).is_irreducible(), (x**2 - 1).is_irreducible(), ZZ["x"]([2, 2]).is_irreducible()
+    /// (True, False, True)
     #[pyo3(signature = (**limits))]
     fn is_irreducible(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
         let (py, limits) = (own.py(), read_limits(limits)?);
         with_poly!(value(own), f => {
-            run(py, limits, |limits| Divisors::is_irreducible(&*f.ring, &f.value, limits))
+            run(py, limits, |limits| Factors::is_irreducible(&*f.ring, &f.value, limits))
+        })
+    }
+
+    /// The factors that have no factors of their own, with their exponents, and the unit that is left.
+    ///
+    /// Over a finite field the highest coefficient of each factor is 1. Over ZZ and QQ each factor has
+    /// integer coefficients without a common divisor and a highest one above 0, as in SymPy.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> print((QQ["x"].gen()**4 + 4).factor())
+    /// (x**2 - 2*x + 2) * (x**2 + 2*x + 2)
+    #[pyo3(signature = (**limits))]
+    fn factor(
+        own: &Bound<'_, Self>,
+        limits: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<PyFactorization> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::factorization(py, f, limits))
+    }
+
+    /// The same factors as a tuple `(unit, [(factor, exponent), ...])`, as SymPy gives them.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([6, 0, -6]).factor_list()
+    /// (-6, [(x - 1, 1), (x + 1, 1)])
+    #[pyo3(signature = (**limits))]
+    fn factor_list<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::listed(py, f, limits, false))
+    }
+
+    /// The square-free factorisation `(unit, [(part, exponent), ...])`: the parts have no square
+    /// factors and nothing in common, and come by their exponents. Over a field the highest
+    /// coefficient of each part is 1, as in SymPy.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (2 * (x - 1)**2 * (x + 1)**3).sqf_list()
+    /// (2, [(x - 1, 2), (x + 1, 3)])
+    #[pyo3(signature = (**limits))]
+    fn sqf_list<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::listed(py, f, limits, true))
+    }
+
+    /// The polynomial without its square factors: the product of the square-free parts.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> ((x - 1)**2 * (2 * x + 4)).sqf_part()
+    /// x**2 + x - 2
+    #[pyo3(signature = (**limits))]
+    fn sqf_part<'py>(own: &Bound<'py, Self>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        wrap(py, with_poly!(value(own), f => f.with(factor::square_free_part(py, f, limits)?)))
+    }
+
+    /// Whether no factor comes more than once. A common factor of the coefficients over ZZ doesn't
+    /// count, and 0 counts as square-free, as in SymPy.
+    ///
+    /// >>> from sorrel import GF
+    /// >>> x = GF(3)["x"].gen()
+    /// >>> (x**2 + 1).is_sqf(), (x**3 + 1).is_sqf()
+    /// (True, False)
+    #[pyo3(signature = (**limits))]
+    fn is_sqf(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::is_square_free(py, f, limits))
+    }
+
+    /// The roots in the ring of the coefficients as a dict, with their multiplicities, the smallest
+    /// root first. For the rational roots of a polynomial over ZZ, ask the same polynomial over QQ.
+    ///
+    /// >>> from sorrel import GF, QQ
+    /// >>> x = QQ["x"].gen()
+    /// >>> ((x - 3)**2 * (2 * x + 1) * (x**2 + 1)).roots(), GF(7)["x"]([6, 0, 0, 1]).roots()
+    /// ({QQ(-1, 2): 1, 3: 2}, {GF(7)(1): 1, GF(7)(2): 1, GF(7)(4): 1})
+    #[pyo3(signature = (**limits))]
+    fn roots<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::roots(py, f, limits))
+    }
+
+    /// Whether this is one of the cyclotomic polynomials, whose roots are all the complex numbers of
+    /// one order.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (x**4 + 1).is_cyclotomic(), (x**4 + 2).is_cyclotomic()
+    /// (True, False)
+    #[pyo3(signature = (**limits))]
+    fn is_cyclotomic(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => {
+            run(py, limits, |limits| Factors::is_cyclotomic(&*f.ring, &f.value, limits))
         })
     }
 
@@ -446,17 +571,25 @@ impl PyPolynomial {
     /// >>> from sorrel import QQ
     /// >>> x = QQ["x"].gen()
     /// >>> f = x**2 + 1
-    /// >>> f(QQ(1, 2)), f(x + 1)
-    /// (QQ(5, 4), x**2 + 2*x + 2)
+    /// >>> y = QQ["y"].gen()
+    /// >>> f(QQ(1, 2)), f(x + 1), f(y)
+    /// (QQ(5, 4), x**2 + 2*x + 2, y**2 + 1)
     #[pyo3(signature = (at, /, **limits))]
     fn __call__<'py>(
         own: &Bound<'py, Self>,
         at: &Bound<'py, PyAny>,
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
-        let (py, limits) = (own.py(), read_limits(limits)?);
-        let is_poly = |at: &Value| Ok(each_poly!(Value, at, _f => true, false));
-        if with_value(at, is_poly)? == Some(true) {
+        let py = own.py();
+        let variables = |value: &Value| each!(AnyRing, &ring_of(value), ring => ring.parts()).2;
+        let others = variables(&read_value(at)?);
+        if others != Variables::None && others != variables(value(own)) {
+            let ring = with_terms(&ring_of(value(own)))?;
+            let own = wrap(py, convert(value(own), &ring).map_err(Failure)?)?;
+            return PyMPolynomial::__call__(own.cast()?, &PyTuple::new(py, [at])?, limits);
+        }
+        let limits = read_limits(limits)?;
+        if others != Variables::None {
             let [f, at] = both(own, at)?;
             return wrap(
                 py,

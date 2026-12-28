@@ -6,10 +6,10 @@ use crate::operators::integer;
 use crate::rings::Value;
 use crate::work::{read_limits, run};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::{PyDict, PyInt, PyString, PyTuple};
 use sorrel_int::Integer;
 
-/// An integer of any size.
+/// An integer of any size. `Integer(3.8)` cuts off what comes after the point.
 ///
 /// >>> from sorrel import ZZ
 /// >>> ZZ(2) ** 100
@@ -30,6 +30,16 @@ fn value<'a>(own: &'a Bound<'_, PyInteger>) -> &'a Integer {
 
 #[pymethods]
 impl PyInteger {
+    #[new]
+    fn make<'py>(number: &Bound<'py, PyAny>) -> Answer<'py> {
+        let py = number.py();
+        if let Ok(text) = number.cast::<PyString>() {
+            return wrap(py, read_text(py, text.to_str()?)?);
+        }
+        let whole = py.get_type::<PyInt>().call1((number,))?;
+        wrap(py, integer(whole_argument(&whole)?))
+    }
+
     /// The greatest common divisor, which is never negative.
     ///
     /// >>> from sorrel import ZZ
@@ -137,6 +147,16 @@ impl PyInteger {
     /// Always 1.
     #[getter]
     fn denominator(_own: &Bound<'_, Self>) -> u8 {
+        1
+    }
+    /// SymPy's name for the numerator.
+    #[getter]
+    fn p<'py>(own: &Bound<'py, Self>) -> Answer<'py> {
+        write_integer(own.py(), value(own))
+    }
+    /// SymPy's name for the denominator.
+    #[getter]
+    fn q(_own: &Bound<'_, Self>) -> u8 {
         1
     }
 

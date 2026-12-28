@@ -1,6 +1,7 @@
 """Runs the examples of a docstring with Sorrel in the place of SymPy."""
 
 import ast
+import builtins
 import contextlib
 import doctest
 import io
@@ -51,7 +52,9 @@ def shown(value: object) -> str:
     if isinstance(value, dict):
         return "{" + ", ".join(f"{shown(k)}: {shown(v)}" for k, v in value.items()) + "}"
     if isinstance(value, (list, tuple, set)) and value:
-        inside = ", ".join(shown(x) for x in value)
+        parts = [shown(x) for x in value]
+        # SymPy prints a set in order, whatever order Python has.
+        inside = ", ".join(sorted(parts) if isinstance(value, set) else parts)
         if isinstance(value, tuple):
             return f"({inside},)" if len(value) == 1 else f"({inside})"
         return f"[{inside}]" if isinstance(value, list) else "{" + inside + "}"
@@ -61,11 +64,17 @@ def shown(value: object) -> str:
 def display(value: object) -> None:
     """Take the place of sys.displayhook."""
     if value is not None:
+        builtins._ = value  # ty: ignore[missing-attribute]
         print(shown(value))
 
 
 def tidy(text: str) -> str:
-    """Without the line breaks in a matrix, which SymPy writes row by row."""
+    """Without what can't be the same.
+
+    That is the module in the name of a class, and the line breaks in a matrix, which SymPy writes
+    row by row.
+    """
+    text = re.sub(r"<class '[\w.]*?(\w+)'>", r"<class '\1'>", text)
     return re.sub(r"(?<=[\[(])\s+|\s+(?=[\])])", "", text)
 
 
@@ -102,7 +111,7 @@ def judge(example: doctest.Example, names: dict[str, Any], is_broken: bool) -> O
         kind = type(error).__name__
         if example.exc_msg and example.exc_msg.split(":")[0].split(".")[-1].strip() == kind:
             return Outcome(PASSES)
-        if isinstance(error, TypeError) and "rounded number" in str(error):
+        if isinstance(error, (TypeError, ValueError)) and "is a rounded number" in str(error):
             return Outcome(NEEDS, "rounded numbers next to exact ones, which Sorrel refuses")
         if is_broken and isinstance(error, NameError):
             return Outcome(NEEDS, "a line above that was refused")

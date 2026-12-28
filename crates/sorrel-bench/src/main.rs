@@ -4,13 +4,17 @@
 //! code is 3 when Sorrel can't answer the question.
 #![forbid(unsafe_code)]
 
+mod expressions;
+mod factors;
 mod fields;
+mod lattices;
 mod matrices;
 mod numbers;
 mod polynomials;
 mod primes;
 mod question;
 mod run;
+mod several;
 
 use question::Question;
 use run::Run;
@@ -43,8 +47,17 @@ fn main() -> ExitCode {
         }
     };
     let mut run = Run::new(time);
-    let areas =
-        [numbers::answer, fields::answer, polynomials::answer, matrices::answer, primes::answer];
+    let areas = [
+        numbers::answer,
+        fields::answer,
+        polynomials::answer,
+        matrices::answer,
+        expressions::answer,
+        several::answer,
+        lattices::answer,
+        factors::answer,
+        primes::answer,
+    ];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {
         eprintln!("not supported yet: {}", question.operation);
         return ExitCode::from(3);

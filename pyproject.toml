@@ -42,7 +42,7 @@ select = ["ANN", "ARG", "B", "C90", "D1", "E", "F", "I", "PTH", "RUF", "SIM", "U
 # Every question gets the random numbers, whether it needs them or not.
 "benchmarks/questions.py" = ["ARG005"]
 # The class of a sum or a product depends on the rings of both parts.
-"python/sorrel/_native.pyi" = ["ANN401"]
+"python/sorrel/*" = ["ANN401"]
 
 [tool.maturin]
 manifest-path = "crates/sorrel-py/Cargo.toml"

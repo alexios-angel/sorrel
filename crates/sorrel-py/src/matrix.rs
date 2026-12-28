@@ -1,19 +1,20 @@
 //! The class for matrices.
 
 use crate::arrays;
-use crate::convert::{Convert, Kind, common, convert, with_quotients};
+use crate::convert::{Convert, Kind, common, convert, with_quotients, with_variable};
 use crate::element::{Answer, whole_argument, with_value, wrap};
 use crate::entries::{self, move_to, move_together, places, ring_in, same, with_fractions};
 use crate::errors::Failure;
-use crate::operators::{Operation, ring_of};
+use crate::operators::{Operation, integer, operate, ring_of};
 use crate::ring::PyRing;
-use crate::rings::{AnyMatrix, AnyRing, Element, Listed, MatrixOver, Value, each, each_poly};
+use crate::rings::{AnyMatrix, AnyRing, Element, Listed, MatrixOver, Value, Variables, each};
 use crate::work::{read_limits, run, run_if_long};
 use pyo3::basic::CompareOp;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyIterator, PyList, PyTuple};
 use sorrel_base::Error;
+use sorrel_int::Integer;
 use sorrel_matrix::{Echelon, Matrix};
 use sorrel_ring::Ring;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -351,19 +352,21 @@ impl PyMatrix {
         limits: Option<&Bound<'py, PyDict>>,
     ) -> Answer<'py> {
         let (own, limits) = (self.now(), read_limits(limits)?);
-        let ring = each!(AnyRing, &ring_in(&own), ring => ring.polynomials(variable));
+        let ring = with_variable(&ring_in(&own), variable).map_err(Failure)?;
         let coefficients: Vec<Value> = each!(AnyMatrix, &*own, a => {
             let list = run(py, limits, |limits| a.space().charpoly(&a.matrix, limits))?;
             list.into_iter().map(|c| a.entry(c)).collect()
         });
-        wrap(
-            py,
-            each_poly!(AnyRing, &ring.map_err(Failure)?, ring => {
-            let value = coefficients.iter().map(|c| ring.base().take(c));
-            let value = value.collect::<sorrel_base::Result<_>>().map_err(Failure)?;
-            Listed::keep(Element { ring: Arc::clone(ring), value })
-        }, unreachable!("polynomials that aren't any")),
-        )
+        // The new variable is the first one.
+        let x = each!(AnyRing, &ring, ring => {
+            let x = ring.generators().swap_remove(0);
+            Listed::keep(Element { ring: Arc::clone(ring), value: x })
+        });
+        let zero = convert(&integer(Integer::ZERO), &ring).map_err(Failure)?;
+        let value = coefficients.iter().rev().try_fold(zero, |sum, c| {
+            operate(py, Operation::Add, &operate(py, Operation::Multiply, &sum, &x)?, c)
+        });
+        wrap(py, value?)
     }
 
     /// The sum of the entries on the diagonal.
@@ -599,13 +602,13 @@ impl PyMatrix {
     /// Python code that makes the same matrix, with one row on each line.
     fn __repr__(&self) -> String {
         each!(AnyMatrix, &*self.now(), a => {
-            let (_, kind, variable) = a.ring.parts();
-            let ring = match (&kind, variable) {
-                (Kind::Integers, None) => String::new(),
+            let (_, kind, variables) = a.ring.parts();
+            let ring = match (&kind, &variables) {
+                (Kind::Integers, Variables::None) => String::new(),
                 _ => a.ring.code() + ", ",
             };
             // The ring stands in front, so that a number modulo n needs nothing but the number.
-            let is_residue = variable.is_none() && matches!(kind, Kind::Residues(_) | Kind::Prime(_));
+            let is_residue = matches!(kind, Kind::Residues(_) | Kind::Prime(_)) && variables == Variables::None;
             let show = |x: &_| if is_residue { a.ring.text(x) } else { a.ring.show_element(x) };
             match a.matrix.entries() {
                 [] => format!("Matrix({ring}{}, {}, [])", a.matrix.rows(), a.matrix.columns()),

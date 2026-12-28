@@ -1,19 +1,25 @@
 """Exact mathematics, fast: numbers, polynomials, matrices and formulas."""
 
-import importlib.util
 import numbers
+from typing import Any
 
 from sorrel._native import (
     GF,
     QQ,
     ZZ,
+    E,
     Element,
+    Expr,
+    Factorization,
+    I,
     Integer,
     LimitReached,
     Matrix,
+    MPolynomial,
     Polynomial,
     Rational,
     Ring,
+    Symbol,
     Unproven,
     Unsupported,
     Zmod,
@@ -21,6 +27,7 @@ from sorrel._native import (
     continued_fraction_convergents,
     continued_fraction_periodic,
     crt,
+    cyclotomic_poly,
     discrete_log,
     divisor_count,
     divisor_sigma,
@@ -43,6 +50,7 @@ from sorrel._native import (
     npartitions,
     nthroot_mod,
     perfect_power,
+    pi,
     prevprime,
     prime,
     primefactors,
@@ -57,31 +65,90 @@ from sorrel._native import (
     sqrt_mod,
     totient,
 )
+from sorrel.functions import (
+    Abs,
+    Add,
+    Function,
+    Mul,
+    Pow,
+    S,
+    SympifyError,
+    UndefinedFunction,
+    binomial,
+    collect,
+    converter,
+    denom,
+    diff,
+    exp,
+    expand,
+    expand_mul,
+    expand_multinomial,
+    expand_power_base,
+    expand_power_exp,
+    factorial,
+    fibonacci,
+    fraction,
+    numer,
+    ordered,
+    sqrt,
+    sympify,
+    together,
+)
+from sorrel.symbols import symbols
 
 __all__ = [
     "GF",
     "QQ",
     "ZZ",
+    "Abs",
+    "Add",
+    "E",
     "Element",
+    "Expr",
+    "Factorization",
+    "Function",
+    "I",
     "Integer",
     "LimitReached",
+    "MPolynomial",
     "Matrix",
+    "Mul",
     "Polynomial",
+    "Pow",
     "Rational",
     "Ring",
+    "S",
+    "Symbol",
+    "SympifyError",
+    "UndefinedFunction",
     "Unproven",
     "Unsupported",
     "Zmod",
+    "binomial",
+    "collect",
     "continued_fraction",
     "continued_fraction_convergents",
     "continued_fraction_periodic",
+    "converter",
     "crt",
+    "cyclotomic_poly",
+    "denom",
+    "diff",
     "discrete_log",
     "divisor_count",
     "divisor_sigma",
     "divisors",
     "egyptian_fraction",
+    "exp",
+    "expand",
+    "expand_mul",
+    "expand_multinomial",
+    "expand_power_base",
+    "expand_power_exp",
+    "factorial",
     "factorint",
+    "fibonacci",
+    "fraction",
     "igcd",
     "ilcm",
     "integer_nthroot",
@@ -97,8 +164,10 @@ __all__ = [
     "nextprime",
     "npartitions",
     "nthroot_mod",
-    "partition",
+    "numer",
+    "ordered",
     "perfect_power",
+    "pi",
     "prevprime",
     "prime",
     "primefactors",
@@ -110,24 +179,23 @@ __all__ = [
     "randprime",
     "reduced_totient",
     "solve_congruence",
+    "sqrt",
     "sqrt_mod",
+    "symbols",
+    "sympify",
+    "together",
     "totient",
 ]
-
-# The same function under the name that SymPy gives it.
-partition = npartitions
 
 # So that Fraction and others take these for what they are.
 numbers.Integral.register(Integer)
 numbers.Rational.register(Rational)
 
 
-def __getattr__(name: str) -> object:
-    """A name that Sorrel doesn't have yet, refused by that name instead of as a missing import.
+def __getattr__(name: str) -> Any:
+    """Let names be imported that SymPy has and Sorrel doesn't yet. Using one is refused."""
+    from sorrel.later import NEEDS, Later
 
-    A name with an underscore and a module of the package are no such names: Python asks for those
-    itself, and takes an `AttributeError` for an answer.
-    """
-    if name.startswith("_") or importlib.util.find_spec(f"sorrel.{name}"):
-        raise AttributeError(name)
-    raise Unsupported(f"the name {name!r}, which Sorrel doesn't have")
+    if name not in NEEDS:
+        raise AttributeError(f"sorrel has no {name!r}")
+    return Later(name)

@@ -67,15 +67,23 @@ impl Run {
         self.put_integer(x.denominator());
     }
 
-    pub fn put_text(&mut self, text: &str) {
-        text.bytes().for_each(|byte| self.put_word(u64::from(byte)));
-    }
-
-    /// Ends a part whose place among the others is free, such as a prime factor, with its exponent.
+    /// Ends a part whose place among the others doesn't matter, such as a factor, with its exponent.
     pub fn end_part(&mut self, exponent: u64) {
         self.put_number(exponent);
         self.total = self.total.wrapping_add(self.hash);
         self.hash = START;
+    }
+
+    pub fn put_text(&mut self, text: &str) {
+        text.bytes().for_each(|byte| self.put_word(u64::from(byte)));
+    }
+
+    /// The hash of the parts that `work` puts in, apart from the parts so far, as `hash_of_terms` in
+    /// the judge has it for one factor.
+    pub fn hash_of_parts(&mut self, work: impl FnOnce(&mut Run)) -> u64 {
+        let before = std::mem::take(&mut self.total);
+        work(self);
+        std::mem::replace(&mut self.total, before)
     }
 
     pub fn answer(&self) -> String {
