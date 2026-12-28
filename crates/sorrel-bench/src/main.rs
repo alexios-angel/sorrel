@@ -8,6 +8,7 @@ mod fields;
 mod matrices;
 mod numbers;
 mod polynomials;
+mod primes;
 mod question;
 mod run;
 
@@ -42,7 +43,8 @@ fn main() -> ExitCode {
         }
     };
     let mut run = Run::new(time);
-    let areas = [numbers::answer, fields::answer, polynomials::answer, matrices::answer];
+    let areas =
+        [numbers::answer, fields::answer, polynomials::answer, matrices::answer, primes::answer];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {
         eprintln!("not supported yet: {}", question.operation);
         return ExitCode::from(3);
