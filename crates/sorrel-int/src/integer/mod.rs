@@ -36,8 +36,8 @@ enum Number {
     Large(Box<[u64]>),
 }
 
-// An empty pointer marks the small ones.
-const _: () = assert!(size_of::<Integer>() == 16);
+// An empty pointer marks the small ones. On 32-bit x86 that takes 12 bytes.
+const _: () = assert!(size_of::<Integer>() <= 16);
 
 /// Memory for a large number with this many digits.
 fn block(digits: usize) -> Box<[u64]> {
