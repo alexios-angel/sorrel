@@ -8,6 +8,7 @@ from operator import add, mul, sub, truediv
 from typing import Any, NamedTuple
 
 import flint
+import sorrel
 from systems import LONGEST_FOR_PARI, Argument
 from values import Dice, Ring
 
@@ -137,6 +138,43 @@ def kernel(a: Any) -> list[Any]:  # noqa: ANN401
         return [0, 0, True]
     joined = reduce(lambda left, right: left.row_join(right), basis)
     return [len(basis), joined.rank(), not any(a * joined)]
+
+
+def coprime_order(a: Any, b: Any) -> list[Any]:  # noqa: ANN401
+    """The order of `a` modulo an odd number, for the numbers that have one."""
+    modulus = 2 * abs(int(b)) + 3
+    if sorrel.igcd(a, modulus) != 1:
+        return []
+    return [sorrel.n_order(a, modulus)]
+
+
+def log_of_a_power(a: Any, exponent: int, b: Any) -> list[Any]:  # noqa: ANN401
+    """The logarithm of a power of the base, which exists whenever the base has an order."""
+    modulus = 2 * abs(int(b)) + 3
+    if sorrel.igcd(a, modulus) != 1:
+        return []
+    return [sorrel.discrete_log(modulus, pow(a, exponent, modulus), a)]
+
+
+def smallest_root(a: Any) -> list[Any]:  # noqa: ANN401
+    """Whether there is a primitive root modulo a + 2, and whether the answer is one."""
+    modulus = abs(int(a)) + 2
+    root = sorrel.primitive_root(modulus)
+    return [root is not None, root is None or sorrel.is_primitive_root(root, modulus)]
+
+
+def square_roots(a: Any, b: Any) -> list[Any]:  # noqa: ANN401
+    """Whether `a` is a square modulo b + 2, and the roots whose squares it is not."""
+    modulus = abs(int(b)) + 2
+    roots = sorrel.sqrt_mod(a, modulus, all_roots=True)
+    wrong = [r for r in roots if pow(r, 2, modulus) != a % modulus]
+    return [sorrel.is_quad_residue(a, modulus), wrong]
+
+
+def remainders(a: Any, b: Any, c: Any, d: Any) -> list[Any]:  # noqa: ANN401
+    """The number that leaves two remainders, if there is one."""
+    moduli = [abs(int(c)) + 1, abs(int(d)) + 1]
+    return list(sorrel.crt(moduli, [a, b]) or [])
 
 
 ZZ, QQ = "ZZ", "QQ"
@@ -312,6 +350,52 @@ MATRICES = [
 ]  # fmt: skip
 
 # Mistakes made on purpose, to see that they are noticed: with a long number, and for one size.
+# Numbers of at most 64 bits, because the judges and Sorrel all factor those in no time. The
+# primality tests get longer ones, where a proof is more work than a test.
+WORD, PROVEN, SMALL = 1 << 6, 1 << 7, 1 << 5
+
+NUMBER_THEORY = [
+    Operation("isprime", ZZ, "a", sorrel.isprime, "isprime(a)", None, PROVEN),
+    Operation("nextprime", ZZ, "a", sorrel.nextprime, "nextprime(a + 1)", None, PROVEN),
+    Operation("prevprime", ZZ, "a", lambda a: [sorrel.prevprime(a)] if a > 2 else [],
+              "if(a > 2, [precprime(a - 1)], [])", None, PROVEN),  # fmt: skip
+    Operation("factorint", ZZ, "a", lambda a: sorted(sorrel.factorint(a).items()),
+              "my(f = factor(a)); vector(matsize(f)[1], i, [f[i, 1], f[i, 2]])",
+              None, WORD),  # fmt: skip
+    Operation("divisors", ZZ, "a", lambda a: sorrel.divisors(abs(a)),
+              "if(a, divisors(abs(a)), [])", None, WORD),  # fmt: skip
+    Operation("divisor_count, divisor_sigma", ZZ, "u 0..3",
+              lambda a, k: [sorrel.divisor_count(abs(a)), sorrel.divisor_sigma(abs(a), k)],
+              "[numdiv(abs(a)), sigma(abs(a), b)]", None, WORD),  # fmt: skip
+    Operation("totient", ZZ, "u", lambda a: sorrel.totient(abs(a)), "eulerphi(abs(a))", None, WORD),
+    Operation("reduced_totient", ZZ, "u", lambda a: sorrel.reduced_totient(abs(a)),
+              "if(abs(a) > 2, lcm(znstar(abs(a))[2]), 1)", None, WORD),  # fmt: skip
+    Operation("mobius", ZZ, "u", lambda a: sorrel.mobius(abs(a)), "moebius(abs(a))", None, WORD),
+    Operation("jacobi_symbol", ZZ, "a u",
+              lambda a, b: sorrel.jacobi_symbol(a, 2 * abs(b) + 1),
+              "kronecker(a, 2 * abs(b) + 1)", None, WORD),  # fmt: skip
+    Operation("n_order", ZZ, "a u", coprime_order,
+              "my(m = 2 * abs(b) + 3); if(gcd(a, m) == 1, [znorder(Mod(a, m))], [])",
+              None, WORD),  # fmt: skip
+    Operation("primitive_root", ZZ, "u", smallest_root,
+              "iferr(my(g = znprimroot(abs(a) + 2)); [1, 1], E, [0, 1])", None, WORD),  # fmt: skip
+    Operation("sqrt_mod, is_quad_residue", ZZ, "a u", square_roots,
+              "my(m = abs(b) + 2); [issquare(Mod(a, m)), []]", None, WORD),  # fmt: skip
+    Operation("discrete_log", ZZ, "a int u", log_of_a_power,
+              "my(m = 2 * abs(c) + 3); if(gcd(a, m) == 1, [znlog(Mod(a, m)^b, Mod(a, m))], [])",
+              None, SMALL),  # fmt: skip
+    Operation("multiplicity", ZZ, "u u", lambda a, b: sorrel.multiplicity(2 * abs(b) + 2, a),
+              "valuation(a, 2 * abs(b) + 2)", None, WORD),  # fmt: skip
+    Operation("perfect_power", ZZ, "u", lambda a: list(sorrel.perfect_power(a) or []),
+              "my(r); my(k = ispower(a, , &r)); if(k, [r, k], [])", None, WORD),  # fmt: skip
+    Operation("npartitions", ZZ, "0..300", sorrel.npartitions, "numbpart(a)", None),
+    Operation("crt", ZZ, "a a u u", remainders,
+              "iferr(my(z = chinese(Mod(a, abs(c) + 1), Mod(b, abs(d) + 1))); [lift(z), z.mod], "
+              "E, [])", None, WORD),  # fmt: skip
+    Operation("continued_fraction", QQ, "a", sorrel.continued_fraction, "contfrac(a)", None, WORD),
+]
+
+
 PLANTED = {
     ("Integers", "a * b"): lambda a, b: a * b + (a > 2**200),
     ("Matrices", "det"): lambda a: a.det() + (a.shape == (3, 3)),
@@ -324,4 +408,5 @@ AREAS = {
     "GF(p^k)": FIELDS,
     "Polynomials": POLYNOMIALS,
     "Matrices": MATRICES,
+    "Number theory": NUMBER_THEORY,
 }
