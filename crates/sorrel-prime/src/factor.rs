@@ -1,8 +1,10 @@
 //! Factoring an integer into primes.
 //!
 //! Small primes are divided out, and what is left is split again and again: a probable prime is a
-//! leaf, a perfect power is replaced by its base, and everything else goes to the quadratic sieve.
+//! leaf, a perfect power is replaced by its base, and everything else goes to the elliptic curves
+//! for a small factor and then to the quadratic sieve.
 
+use crate::ecm::{LEVELS, find_small_factor};
 use crate::powers::perfect_power;
 use crate::primality::{Primality, probable_primality};
 use crate::proof::is_prime;
@@ -183,10 +185,31 @@ fn split_one(
         work.push((base, multiplicity * degree));
         return Ok(());
     }
-    let factor = find_factor(&number, limits)?;
+    let factor = large_factor(&number, limits)?;
     work.push((number.exact_quotient(&factor), multiplicity));
     work.push((factor, multiplicity));
     Ok(())
+}
+
+/// A factor of a composite number without small factors that is no perfect power.
+///
+/// The curves look for a small factor first. In a product of two primes of the same size they find
+/// nothing, so they get more levels only for larger numbers, where the sieve takes much longer.
+/// The sieve finds a factor of any size, up to its limit of 300 bits. Above that only the curves
+/// are left, with all their levels, and when they find nothing the sieve refuses the number by its
+/// size.
+fn large_factor(number: &Integer, limits: &Limits) -> Result<Integer> {
+    let levels = match number.bits() {
+        0..130 => 0,
+        130..180 => 1,
+        180..240 => 2,
+        240..=300 => 3,
+        _ => LEVELS.len(),
+    };
+    match find_small_factor(number, &LEVELS[..levels], limits)? {
+        Some(factor) => Ok(factor),
+        None => find_factor(number, limits),
+    }
 }
 
 /// Divides out every power of a prime, and gives how often it divided.
@@ -261,6 +284,18 @@ mod tests {
         assert!(factor(&Integer::ZERO, &Limits::none()).is_err());
         assert!(check(&Integer::ONE).is_empty());
         assert!(check(&Integer::from(-1)).is_empty());
+    }
+
+    /// A number above the size of the sieve, whose small factors the curves find.
+    #[test]
+    fn small_factors_of_large_numbers() {
+        let none = Limits::none();
+        let mersenne = Integer::from(2).power(127) - 1;
+        let small = [Integer::from(10_000_000_019u64), Integer::from(1_000_000_000_039u64)];
+        let n = &small[0] * &small[1] * mersenne.power(2) * &mersenne;
+        let found = factor_probable(&n, &none).unwrap();
+        let primes: Vec<(Integer, u64)> = found.iter().map(|(p, e, _)| (p.clone(), *e)).collect();
+        assert_eq!(primes, [(small[0].clone(), 1), (small[1].clone(), 1), (mersenne.clone(), 3)]);
     }
 
     #[test]

@@ -11,6 +11,7 @@
 mod arithmetic;
 mod congruence;
 mod count;
+mod ecm;
 mod factor;
 mod fractions;
 mod order;
