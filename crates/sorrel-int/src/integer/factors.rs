@@ -2,7 +2,7 @@
 
 use super::{Integer, Small};
 use crate::{Fraction, digits};
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_word::{Modulus, jacobi};
 
 impl Integer {
@@ -15,7 +15,7 @@ impl Integer {
     /// ```
     #[must_use]
     pub fn gcd(&self, other: &Integer) -> Integer {
-        super::arithmetic::unlimited(self.gcd_within(other, &Limits::none()))
+        unlimited(self.gcd_within(other, &Limits::none()))
     }
 
     /// The same as `gcd`, but it stops when a limit is reached.

@@ -1,9 +1,8 @@
 //! Powers.
 
 use super::Integer;
-use super::arithmetic::unlimited;
 use crate::montgomery::Montgomery;
-use sorrel_base::{Error, Limits, Result, Stop};
+use sorrel_base::{Error, Limits, Result, Stop, unlimited};
 use sorrel_word::Modulus;
 
 impl Integer {
@@ -35,12 +34,9 @@ impl Integer {
         if self.bits() <= 1 {
             return Ok(if exponent.is_multiple_of(2) { self.abs() } else { self.clone() });
         }
-        // Twice what a machine with 64 GB of memory could hold is too long everywhere.
         let bits = (self.bits() as u64).saturating_mul(exponent);
-        if bits > 1 << 40 {
-            return Err(Error::Stopped(Stop::Memory));
-        }
-        let _room = limits.room((bits / 4) as usize)?;
+        let bits = usize::try_from(bits).map_err(|_| Error::Stopped(Stop::Memory))?;
+        let _room = limits.room(bits / 4)?;
         // Factors of 2 are only a shift.
         let twos = self.trailing_zeros();
         let odd = self >> twos;

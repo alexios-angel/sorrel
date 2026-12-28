@@ -1,9 +1,8 @@
 //! Integers as text.
 
-use super::arithmetic::unlimited;
 use super::{Integer, Small};
 use crate::digits::{from_decimal, to_decimal};
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use std::fmt;
 use std::str::FromStr;
 

@@ -4,6 +4,7 @@
 
 use crate::{Error, Result};
 use std::fmt;
+use std::hint::black_box;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -23,11 +24,14 @@ impl fmt::Display for Stop {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Stop::Time => "the time limit was reached",
-            Stop::Memory => "the memory limit was reached",
+            Stop::Memory => "there is not enough memory",
             Stop::Interrupted => "interrupted",
         })
     }
 }
+
+/// From this many bytes on, a table is tried out before it is made. That takes a few microseconds.
+const LARGE: usize = 1 << 26;
 
 /// Tells whether to stop, for a reason that has nothing to do with the work, such as Ctrl-C.
 pub type Interrupt = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -120,7 +124,11 @@ impl Limits {
     }
 
     /// Asks for memory before a large table is made. It counts as taken until the answer is dropped.
+    /// Without a limit this still fails for a table that the system can't hold.
     pub fn room(&self, bytes: usize) -> Result<Room> {
+        if bytes >= LARGE && !is_there(bytes) {
+            return Err(Error::Stopped(Stop::Memory));
+        }
         let Some((allowed, taken)) = &self.memory else { return Ok(Room(None)) };
         let fits = |now: usize| now.checked_add(bytes).filter(|sum| sum <= allowed);
         match taken.fetch_update(Ordering::Relaxed, Ordering::Relaxed, fits) {
@@ -128,6 +136,28 @@ impl Limits {
             Err(_) => Err(Error::Stopped(Stop::Memory)),
         }
     }
+}
+
+/// Whether the system would give this much memory. A program ends when it asks for more than that, so this
+/// has to be known before.
+fn is_there(bytes: usize) -> bool {
+    let mut table: Vec<u8> = Vec::new();
+    let answer = table.try_reserve_exact(bytes);
+    // Without this the compiler may leave out the table, and then the answer is always yes.
+    black_box(&table);
+    answer.is_ok()
+}
+
+/// The answer of a function that got no limits, and that can fail for no other reason.
+///
+/// If that is wrong, it has to be loud. A zero in its place would be a wrong answer.
+///
+/// ```
+/// assert_eq!(sorrel_base::unlimited(Ok(5)), 5);
+/// ```
+#[inline]
+pub fn unlimited<T>(result: Result<T>) -> T {
+    result.unwrap_or_else(|error| unreachable!("{error}, although there was no limit"))
 }
 
 impl fmt::Debug for Limits {
@@ -182,6 +212,15 @@ mod tests {
         assert!(copy.room(6).is_err());
         assert!(copy.room(usize::MAX).is_err());
         assert!(copy.room(4).is_ok());
+    }
+
+    #[test]
+    fn no_table_is_larger_than_the_memory() {
+        let no_room = Error::Stopped(Stop::Memory);
+        assert_eq!(Limits::none().room(usize::MAX / 2 + 1).unwrap_err(), no_room);
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(Limits::none().room(1 << 55).unwrap_err(), no_room);
+        assert!(Limits::none().room(LARGE).is_ok());
     }
 
     #[test]

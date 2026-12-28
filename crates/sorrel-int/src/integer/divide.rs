@@ -1,9 +1,8 @@
 //! Division.
 
-use super::arithmetic::unlimited;
 use super::{Integer, Small, block};
 use crate::digits::{divide, divide_by_digit, divide_exactly, shift_right, trim};
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_word::Modulus;
 use std::cmp::Ordering;
 

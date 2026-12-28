@@ -4,14 +4,9 @@ use super::{Integer, Large, Small};
 use crate::digits::{
     add, add_multiple, add_to, compare, multiply, shift_left, square, subtract, subtract_from, trim,
 };
-use sorrel_base::{Error, Limits, Result, Stop};
+use sorrel_base::{Error, Limits, Result, Stop, unlimited};
 use std::cmp::Ordering;
 use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Shl, Shr, Sub, SubAssign};
-
-/// The answer of a function that can only fail because of a limit, when there was none.
-pub(super) fn unlimited<T>(result: Result<T>) -> T {
-    result.unwrap_or_else(|error| unreachable!("{error}, although there was no limit"))
-}
 
 /// A product of up to this many digits is made in a register's neighbourhood, without a block.
 const SHORT: usize = 16;
