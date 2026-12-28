@@ -10,6 +10,7 @@ import argparse
 import filecmp
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tomllib
@@ -72,12 +73,15 @@ class Copy:
             "CARGO_BUILD_JOBS": "1",
         }
         env.pop("VIRTUAL_ENV", None)
-        try:
-            done = subprocess.run(command, cwd=self.tree, env=env, capture_output=True,
-                                  timeout=60 * MINUTES, check=False)  # fmt: skip
-        except subprocess.TimeoutExpired:
-            return False
-        return done.returncode == 0
+        quiet = subprocess.DEVNULL
+        # In a group of its own, because stopping only cargo or uv leaves the test that it started.
+        with subprocess.Popen(command, cwd=self.tree, env=env, stdout=quiet, stderr=quiet,
+                              start_new_session=True) as run:  # fmt: skip
+            try:
+                return run.wait(timeout=60 * MINUTES) == 0
+            except subprocess.TimeoutExpired:
+                os.killpg(run.pid, signal.SIGKILL)
+                return False
 
     def builds(self, test: str) -> bool:
         """Say whether the code still compiles."""
