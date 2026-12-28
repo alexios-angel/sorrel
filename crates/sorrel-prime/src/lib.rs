@@ -8,6 +8,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod arithmetic;
 mod congruence;
 mod count;
 mod factor;
@@ -20,6 +21,10 @@ mod siqs;
 mod strong;
 mod word;
 
+pub use arithmetic::{
+    divisor_count, divisor_sigma, divisors, moebius, partitions, primorial, reduced_totient,
+    totient,
+};
 pub use congruence::solve_congruences;
 pub use count::{nth_prime, prime_count};
 pub use factor::{factor, factor_probable};
