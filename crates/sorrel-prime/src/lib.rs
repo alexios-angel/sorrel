@@ -8,11 +8,13 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod count;
 mod primality;
 mod sieve;
 mod strong;
 mod word;
 
+pub use count::{nth_prime, prime_count};
 pub use primality::{
     Primality, next_prime_word, next_probable_prime, previous_prime_word, primality,
     probable_primality,
