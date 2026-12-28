@@ -11,7 +11,13 @@ dependencies = []
 dynamic = ["version"]
 
 [dependency-groups]
-dev = ["numpy>=2.3", "pytest>=9", "ruff>=0.17", "ty>=0.0.1"]
+dev = [
+    "numpy>=2.3",
+    "pytest>=9",
+    "ruff>=0.17",
+    "ty>=0.0.1",
+    "xdsl==0.81.0",
+]
 
 [build-system]
 requires = ["maturin>=1.10,<2"]
@@ -49,3 +55,7 @@ cache-keys = [
     { file = "crates/**/*.rs" },
     { file = "crates/**/Cargo.toml" },
 ]
+
+# A kernel names every step, because a program writes it. ./check compares it with its source.
+[tool.kernel-style-hooks]
+exempt = { many-locals = ["crates/*/src/generated/*"] }
