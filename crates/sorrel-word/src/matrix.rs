@@ -239,7 +239,7 @@ mod tests {
         let shapes =
             [[1, 1, 1], [3, 5, 2], [4, 8, 8], [5, 9, 17], [0, 3, 2], [2, 0, 3], [70, 30, 9]];
         // Random primes matter: a kernel that forgets a step can be right for the largest one.
-        let more = [3, 65_537, 1_000_003, 1_073_730_197, 1_073_741_789, (1 << 30) - 1];
+        let more = [3, 65_537, 1_000_003, 1_073_701_693, 1_073_741_789, (1 << 30) - 1];
         for n in MODULI.into_iter().chain(more) {
             for shape in shapes {
                 check(shape, n, false, &Limits::none());
@@ -251,7 +251,9 @@ mod tests {
     #[test]
     fn more_than_one_block() {
         let threads = Limits::none().with_threads(3);
-        for n in [2, 1_073_741_789, 4_611_686_018_427_387_847] {
+        // Modulo 1,073,741,789 the kernel's first remainder is hardly ever p or more. Modulo the next prime
+        // one in four is, and only the sum of two blocks shows whether the kernel mends that.
+        for n in [2, 1_073_741_789, 1_073_701_693, 4_611_686_018_427_387_847] {
             check([130, 600, 13], n, false, &threads);
             check([9, 1030, 9], n, true, &Limits::none());
         }
