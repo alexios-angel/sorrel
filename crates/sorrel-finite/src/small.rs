@@ -1,7 +1,7 @@
 //! Fields that are small enough for tables of their elements.
 
 use crate::modulus::{first_modulus, is_irreducible, prime_factors};
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_poly::{Coefficients, PolyDivisor, PolyRing, field_gcd, field_resultant};
 use sorrel_ring::{Domain, Field, PrimeField, Ring};
@@ -26,6 +26,7 @@ use std::sync::Arc;
 pub struct SmallField {
     ring: PolyRing<PrimeField>,
     modulus: Arc<[u64]>,
+    has_standard_modulus: bool,
     /// The number of elements except 0.
     units: u32,
     tables: Arc<Tables>,
@@ -79,7 +80,8 @@ impl SmallField {
             is_primitive(&ring, &divisor, &ring.generator(), units, limits)
         };
         let modulus = first_modulus(&ring, degree, p, is_good, limits)?;
-        SmallField::with_tables(ring, &modulus, units, limits)
+        let field = SmallField::with_tables(ring, &modulus, units, limits)?;
+        Ok(SmallField { has_standard_modulus: true, ..field })
     }
 
     /// The polynomials in this ring modulo one of them, which has to be free of factors.
@@ -114,7 +116,7 @@ impl SmallField {
     ) -> Result<SmallField> {
         let modulus: Arc<[u64]> = modulus.into();
         let tables = Arc::new(Tables::new(&ring, &modulus, units, limits)?);
-        Ok(SmallField { ring, modulus, units, tables })
+        Ok(SmallField { ring, modulus, has_standard_modulus: false, units, tables })
     }
 
     /// The degree over the field with p elements.
@@ -129,6 +131,12 @@ impl SmallField {
         &self.ring
     }
 
+    /// Whether the modulus is the one that [`SmallField::new`] finds.
+    #[must_use]
+    pub fn has_standard_modulus(&self) -> bool {
+        self.has_standard_modulus
+    }
+
     /// The polynomial that is 0 in this field.
     #[must_use]
     pub fn modulus(&self) -> &[u64] {
@@ -138,8 +146,7 @@ impl SmallField {
     /// The variable of the polynomials, as an element.
     #[must_use]
     pub fn generator(&self) -> u16 {
-        // Without limits there is no error.
-        self.element(&self.ring.generator()).unwrap_or(0)
+        unlimited(self.element(&self.ring.generator()))
     }
 
     /// The element that a polynomial stands for.

@@ -1,7 +1,7 @@
 //! Polynomials modulo one of them, which are a field if that one has no factors.
 
 use crate::modulus::{find_modulus, is_irreducible};
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_poly::{Coefficients, Poly, PolyDivisor, PolyRing, field_gcd, field_resultant};
 use sorrel_ring::{Any, Domain, EuclideanDomain, Field, Kind, Prime, Ring};
@@ -13,6 +13,7 @@ use std::sync::Arc;
 pub struct PolyResidues<F: Ring, K> {
     ring: PolyRing<F>,
     divisor: Arc<PolyDivisor<F>>,
+    has_standard_modulus: bool,
     kind: PhantomData<K>,
 }
 
@@ -55,7 +56,8 @@ impl<F: Field + Coefficients> PolyResidues<F, Prime> {
     pub fn new(base: F, degree: usize, name: &str, limits: &Limits) -> Result<Self> {
         let ring = PolyRing::new(base, name);
         let modulus = find_modulus(&ring, degree, limits)?;
-        PolyResidues::with_divisor(ring, &modulus, limits)
+        let field = PolyResidues::with_divisor(ring, &modulus, limits)?;
+        Ok(PolyResidues { has_standard_modulus: true, ..field })
     }
 
     /// The polynomials in this ring modulo one of them, which has to be free of factors.
@@ -85,7 +87,13 @@ impl<F: Field + Coefficients, K: Kind> PolyResidues<F, K> {
     fn with_divisor(ring: PolyRing<F>, modulus: &[F::Element], limits: &Limits) -> Result<Self> {
         let modulus = ring.trim(modulus.to_vec());
         let divisor = PolyDivisor::new(&ring, &modulus, 2 * modulus.len(), limits)?;
-        Ok(PolyResidues { ring, divisor: Arc::new(divisor), kind: PhantomData })
+        let divisor = Arc::new(divisor);
+        Ok(PolyResidues { ring, divisor, has_standard_modulus: false, kind: PhantomData })
+    }
+
+    /// Whether the modulus is the one that is found when only the degree is given.
+    pub fn has_standard_modulus(&self) -> bool {
+        self.has_standard_modulus
     }
 
     /// The degree of the modulus.
@@ -119,8 +127,7 @@ impl<F: Field + Coefficients, K: Kind> PolyResidues<F, K> {
     /// assert_eq!(field.element(field.modulus()), []);
     /// ```
     pub fn element(&self, f: &[F::Element]) -> Poly<F> {
-        // Without limits there is no error.
-        self.divisor.remainder(&self.ring, f, &Limits::none()).unwrap_or_default()
+        unlimited(self.divisor.remainder(&self.ring, f, &Limits::none()))
     }
 }
 
