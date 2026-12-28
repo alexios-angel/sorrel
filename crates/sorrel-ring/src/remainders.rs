@@ -12,8 +12,21 @@ use sorrel_int::Integer;
 /// assert_eq!(field.characteristic(), Integer::from((1u64 << 62) - 57));
 /// ```
 pub fn word_primes() -> impl Iterator<Item = PrimeField> {
-    (1u64..1 << 62).rev().step_by(2).filter_map(|p| PrimeField::new(p).ok())
+    let known = BELOW.iter().map(|&distance| PrimeField::proven((1 << 62) - u64::from(distance)));
+    let next = (1 << 62) - u64::from(BELOW[BELOW.len() - 1]) - 2;
+    let others = (1..=next).rev().step_by(2).filter_map(|p| PrimeField::new(p).ok());
+    known.flatten().chain(others)
 }
+
+/// How far below 2^62 the first primes are. Looking for one takes longer than a small question that
+/// needs it. A test looks for all of them.
+#[rustfmt::skip]
+const BELOW: [u16; 64] = [
+    57, 87, 117, 143, 153, 167, 171, 195, 203, 273, 287, 317, 443, 483, 495, 575,
+    581, 603, 633, 663, 765, 773, 777, 791, 813, 831, 923, 981, 993, 1001, 1007, 1017,
+    1197, 1241, 1293, 1353, 1433, 1515, 1553, 1575, 1581, 1595, 1617, 1673, 1697, 1701, 1703, 1823,
+    1881, 1911, 1923, 2043, 2073, 2103, 2141, 2187, 2217, 2247, 2285, 2351, 2367, 2375, 2397, 2421,
+];
 
 /// A list of integers of which more and more remainders become known.
 ///
@@ -80,5 +93,29 @@ impl Remainders {
         let half = &self.modulus >> 1;
         let signed = |x: &Integer| if *x > half { x - &self.modulus } else { x.clone() };
         self.numbers.iter().map(signed).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_numbers_of_both_signs() {
+        let long = Integer::from(10).power(90);
+        for x in [long.clone(), -&long, &long - 1, Integer::ONE, -Integer::ONE, Integer::ZERO] {
+            let mut known = Remainders::new(2);
+            for field in word_primes().take(6) {
+                known.add(&field, &[field.integer(&x), field.integer(&-&x)]);
+            }
+            assert_eq!(known.numbers(), [x.clone(), -x]);
+        }
+    }
+
+    #[test]
+    fn the_table_of_primes_has_all_of_them() {
+        let searched = (1u64..1 << 62).rev().step_by(2).filter_map(|p| PrimeField::new(p).ok());
+        let count = BELOW.len() + 3;
+        assert!(searched.take(count).eq(word_primes().take(count)));
     }
 }

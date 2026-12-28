@@ -60,6 +60,11 @@ impl Residues<Prime> {
         if !is_prime(p) {
             return Err(Error::invalid(format!("{p} is not a prime number")));
         }
+        Residues::proven(p)
+    }
+
+    /// The field with `p` elements, when a test has shown already that `p` is a prime number.
+    pub(crate) fn proven(p: u64) -> Result<Residues<Prime>> {
         Ok(Residues { modulus: Modulus::new(p)?, kind: PhantomData })
     }
 
