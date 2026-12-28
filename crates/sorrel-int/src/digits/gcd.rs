@@ -257,12 +257,11 @@ impl Pair {
         Ok(!quotient.is_empty())
     }
 
-    /// The steps that the highest digits decide, or else one long division. Both numbers have to have two
-    /// digits at least. Says whether anything changed.
+    /// The steps that the highest digits decide, or else one long division. Says whether anything changed.
     fn step(&mut self, floor: Option<usize>, limits: &Limits) -> Result<bool> {
         let large = self.larger();
         let length = self.numbers[large].len();
-        if length > self.numbers[1 - large].len() + 1 {
+        if length < 2 || length > self.numbers[1 - large].len() + 1 {
             return self.divide(floor, limits);
         }
         self.numbers[1 - large].resize(length, 0);
@@ -357,10 +356,13 @@ fn halve(numbers: [Vec<u64>; 2], limits: &Limits) -> Result<Pair> {
     let floor = size / 2 + 1;
     if size >= 64 * HALVES_INSIDE && !pair.is_done(floor) {
         limits.check()?;
+        let most = size * 3 / 4 + 1;
         pair.upper_part(size / 2, limits)?;
-        pair.reduce_to(size * 3 / 4 + 1, floor, limits)?;
-        if pair.bits() > floor + 2 && !pair.is_done(floor) {
-            pair.upper_part((2 * floor + 1).saturating_sub(pair.bits()), limits)?;
+        pair.reduce_to(most, floor, limits)?;
+        // Two numbers that are still longer than that are closer together than 2^floor, and there is no
+        // step left to find.
+        if (floor + 3..=most).contains(&pair.bits()) && !pair.is_done(floor) {
+            pair.upper_part(2 * floor + 1 - pair.bits(), limits)?;
         }
     }
     pair.reduce_to(0, floor, limits)?;
@@ -541,6 +543,54 @@ mod tests {
             a = std::mem::replace(&mut b, next);
         }
         check(&a, &b);
+    }
+
+    /// Two numbers whose upper parts are equal leave nothing to do for a search that sees only these.
+    #[test]
+    fn numbers_close_together() {
+        let mut random = Random::new(6);
+        for n in [3, 40, 200, 900] {
+            let mut a = random.digits(n, 0);
+            a.push(9);
+            let mut half = a.clone();
+            shift_right(&mut half, 1);
+            trim_list(&mut half);
+            let near =
+                [minus(a.clone(), &[1]), minus(a.clone(), &[0, 77, 3]), half.clone(), a.clone()];
+            for b in near.into_iter().chain([minus(half.clone(), &[5]), plus(half, &[5])]) {
+                check(&a, &b);
+                check(&b, &a);
+                check_halfway(&a, &b, &a[n / 2..]);
+                check_halfway(&a, &b, &[7]);
+            }
+        }
+    }
+
+    /// Two numbers for which Euclid's algorithm finds quotients of all sizes, also of many digits. Between
+    /// random numbers nearly all quotients are small.
+    fn with_long_quotients(random: &mut Random, digits: usize) -> [Vec<u64>; 2] {
+        let longest = 1 + random.below(digits / 2);
+        let (mut a, mut b) = (vec![3], vec![1]);
+        while a.len() < digits {
+            let length = if random.below(20) == 0 { longest } else { 1 };
+            let mut quotient = some_digits(random, length, 0);
+            quotient.resize(quotient.len().max(1), 1);
+            let next = plus(times(&quotient, &a, &Limits::none()).unwrap(), &b);
+            b = std::mem::replace(&mut a, next);
+        }
+        [a, b]
+    }
+
+    #[test]
+    fn long_quotients() {
+        let mut random = Random::new(8);
+        for _ in 0..60 {
+            let digits = 100 + random.below(400);
+            let [a, b] = with_long_quotients(&mut random, digits);
+            check(&a, &b);
+            let place = random.below(a.len());
+            check_halfway(&a, &b, &a[place..]);
+        }
     }
 
     #[test]
