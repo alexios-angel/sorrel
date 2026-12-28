@@ -867,3 +867,45 @@ file = "crates/sorrel-factor/src/factorization.rs"
 old = "let power = ring.power_within(factor, exponent, limits)?;"
 new = "let power = factor.clone();"
 test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a bound for the smallest root is twice as high as it may be"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "bound.and_then(|bits| usize::try_from(-1 - bits).ok())"
+new = "bound.and_then(|bits| usize::try_from(-bits).ok())"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "a piece is left out although it may still have a root"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "let is_low_empty = count <= changes(&high.f) + usize::from(root.is_some());"
+new = "let is_low_empty = count <= changes(&high.f) + 1;"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the intervals of roots with different exponents may overlap"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "self.keep_apart(piece, &mut found[..others])?;"
+new = "self.keep_apart(piece, &mut found[..0])?;"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "an interval stays although one of its ends is outside"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "if ends.iter().all(|end| search.has(end)) {"
+new = "if ends.iter().any(|end| search.has(end)) {"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the root 0 is not counted"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "+ usize::from(f[0].is_zero()));"
+new = "+ usize::from(f.is_empty()));"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the ends of a piece don't get the scale of its polynomial"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "piece.a = &piece.a << bits;"
+new = "piece.a = &piece.a << 0;"
+test = "-p sorrel-factor --lib --test real_roots"

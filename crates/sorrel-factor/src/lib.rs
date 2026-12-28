@@ -27,6 +27,7 @@ mod images;
 mod integers;
 mod knapsack;
 mod rationals;
+mod real_roots;
 mod recombine;
 mod roots;
 mod square_free;
@@ -36,6 +37,7 @@ mod tests;
 pub use cyclotomic::{cyclotomic, is_cyclotomic};
 pub use factorization::Factorization;
 pub use finite::FiniteField;
+pub use real_roots::{Interval, RootSearch, count_real_roots, real_roots, refine_root};
 
 use sorrel_base::{Limits, Result};
 use sorrel_poly::{Coefficients, PolyRing};
