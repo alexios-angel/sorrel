@@ -7,6 +7,7 @@
 #![allow(clippy::clone_on_copy)]
 
 mod arrays;
+mod congruences;
 mod convert;
 mod element;
 mod entries;
@@ -16,6 +17,7 @@ mod matrix;
 mod numbers;
 mod operators;
 mod polynomial;
+mod primes;
 mod rational;
 mod ring;
 mod rings;
@@ -29,6 +31,13 @@ mod _native {
     use super::{Bound, PyModule, PyResult};
 
     #[pymodule_export]
+    use crate::congruences::{
+        continued_fraction, continued_fraction_convergents, continued_fraction_periodic, crt,
+        discrete_log, egyptian_fraction, is_primitive_root, is_quad_residue, jacobi_symbol,
+        legendre_symbol, mod_inverse, n_order, nthroot_mod, primitive_root, quadratic_residues,
+        solve_congruence, sqrt_mod,
+    };
+    #[pymodule_export]
     use crate::element::PyElement;
     #[pymodule_export]
     use crate::errors::{LimitReached, Unsupported};
@@ -38,6 +47,12 @@ mod _native {
     use crate::matrix::PyMatrix;
     #[pymodule_export]
     use crate::polynomial::PyPolynomial;
+    #[pymodule_export]
+    use crate::primes::{
+        Unproven, divisor_count, divisor_sigma, divisors, factorint, igcd, ilcm, integer_nthroot,
+        isprime, mobius, multiplicity, nextprime, npartitions, perfect_power, prevprime, prime,
+        primefactors, primepi, primerange, primorial, randprime, reduced_totient, totient,
+    };
     #[pymodule_export]
     use crate::rational::PyRational;
     #[pymodule_export]

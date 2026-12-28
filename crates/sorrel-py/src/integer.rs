@@ -101,6 +101,16 @@ impl PyInteger {
         Ok((wrap(py, integer(root))?, is_exact))
     }
 
+    /// The primes of this number with their exponents, ascending, as `factorint` gives them.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ(5040).factor()
+    /// {2: 4, 3: 2, 5: 1, 7: 1}
+    #[pyo3(signature = (**limits))]
+    fn factor<'py>(own: &Bound<'py, Self>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
+        crate::primes::factorint(own.as_any(), None, false, None, true, limits)
+    }
+
     /// Whether this is the square of an integer.
     ///
     /// >>> from sorrel import ZZ

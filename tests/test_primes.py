@@ -1,0 +1,130 @@
+"""Primes, the factors of integers, and the functions of number theory."""
+
+import math
+import random
+from fractions import Fraction
+
+import pytest
+import sorrel
+from sorrel import ZZ
+
+# A prime of 157 digits, which no cheap proof reaches.
+LONG_PRIME = 2**521 - 1
+
+
+def small_primes(below):
+    """The primes below a number, found by dividing."""
+    return [n for n in range(2, below) if all(n % d for d in range(2, n))]
+
+
+def test_small_numbers_are_prime_when_nothing_divides_them():
+    primes = small_primes(200)
+    assert [n for n in range(-5, 200) if sorrel.isprime(n)] == primes
+    assert list(sorrel.primerange(200)) == primes
+    assert list(sorrel.primerange(100, 200)) == [p for p in primes if p >= 100]
+    assert [sorrel.prime(i + 1) for i in range(len(primes))] == primes
+    assert [sorrel.primepi(n) for n in range(10)] == [0, 0, 1, 2, 2, 3, 3, 4, 4, 4]
+
+
+def test_the_primes_next_to_a_number():
+    assert [sorrel.nextprime(n) for n in range(10, 15)] == [11, 13, 13, 17, 17]
+    assert [sorrel.prevprime(n) for n in range(10, 15)] == [7, 7, 11, 11, 13]
+    assert sorrel.nextprime(2, ith=2) == 5
+    assert sorrel.nextprime(10**25) == 10**25 + 13
+    assert sorrel.isprime(sorrel.randprime(1, 30))
+    with pytest.raises(ValueError):
+        sorrel.prevprime(2)
+
+
+def test_factors_multiply_back_and_are_prime():
+    draw = random.Random(3)
+    for _ in range(20):
+        n = draw.getrandbits(draw.choice([8, 32, 64, 90])) or 1
+        product = 1
+        for prime, exponent in sorrel.factorint(n).items():
+            assert sorrel.isprime(prime), prime
+            product *= prime**exponent
+        assert product == n
+
+
+def test_factors_of_the_numbers_at_the_edges():
+    assert sorrel.factorint(0) == {0: 1}
+    assert sorrel.factorint(1) == {}
+    assert sorrel.factorint(-16) == {-1: 1, 2: 4}
+    assert sorrel.factorint(24, multiple=True) == [2, 2, 2, 3]
+    assert sorrel.factorint(10000000001, limit=200) == {101: 1, 99009901: 1}
+    assert sorrel.primefactors(-5) == [5]
+    assert sorrel.primefactors(10000000001, limit=300) == [101]
+    assert ZZ(5040).factor() == {2: 4, 3: 2, 5: 1, 7: 1}
+
+
+def test_an_answer_that_is_only_probably_right_says_so():
+    with pytest.raises(sorrel.Unsupported):
+        sorrel.isprime(LONG_PRIME)
+    answer = sorrel.isprime(LONG_PRIME, proof=False)
+    assert answer.value is True
+    assert str(LONG_PRIME) in answer.assumes
+    with pytest.raises(TypeError):
+        bool(answer)
+    assert sorrel.factorint(3 * LONG_PRIME, proof=False).value == {3: 1, LONG_PRIME: 1}
+
+
+def test_divisors_and_their_sums_against_the_definitions():
+    for n in range(1, 60):
+        divisors = [d for d in range(1, n + 1) if n % d == 0]
+        coprime = [a for a in range(1, n + 1) if math.gcd(a, n) == 1]
+        assert sorrel.divisors(n) == divisors
+        assert sorrel.divisor_count(n) == len(divisors)
+        assert sorrel.divisor_sigma(n) == sum(divisors)
+        assert sorrel.divisor_sigma(n, 2) == sum(d * d for d in divisors)
+        assert sorrel.totient(n) == len(coprime)
+
+
+def test_square_roots_and_residues_against_a_search():
+    for n in range(2, 40):
+        squares = sorted({a * a % n for a in range(n)})
+        assert sorrel.quadratic_residues(n) == squares
+        for a in range(n):
+            roots = [r for r in range(n) if r * r % n == a]
+            assert sorrel.sqrt_mod(a, n, all_roots=True) == roots
+            assert sorrel.is_quad_residue(a, n) == (a in squares)
+
+
+def test_orders_and_logarithms_modulo_a_prime():
+    assert sorrel.n_order(3, 7) == 6
+    assert sorrel.primitive_root(19) == 2
+    assert sorrel.primitive_root(21) is None
+    assert sorrel.is_primitive_root(3, 10)
+    assert sorrel.discrete_log(41, 15, 7) == 3
+    assert sorrel.nthroot_mod(11, 4, 19, True) == [8, 11]
+    assert sorrel.jacobi_symbol(45, 77) == -1
+    assert [sorrel.legendre_symbol(i, 7) for i in range(7)] == [0, 1, 1, -1, 1, -1, -1]
+
+
+def test_congruences_and_continued_fractions():
+    assert sorrel.crt([99, 97, 95], [49, 76, 65]) == (639985, 912285)
+    assert sorrel.crt([12, 6, 17], [3, 4, 2]) is None
+    assert sorrel.solve_congruence((2, 3), (3, 5), (2, 7)) == (23, 105)
+    assert sorrel.continued_fraction(Fraction(3, 8)) == [0, 2, 1, 2]
+    assert sorrel.continued_fraction_periodic(3, 2, 7) == [2, [1, 4, 1, 1]]
+    convergents = sorrel.continued_fraction_convergents([0, 2, 1, 2])
+    assert convergents == [0, Fraction(1, 2), Fraction(1, 3), Fraction(3, 8)]
+    assert sorrel.egyptian_fraction(Fraction(3, 7)) == [3, 11, 231]
+
+
+def test_the_other_numbers_of_number_theory():
+    assert sorrel.mobius(13 * 7) == 1
+    assert sorrel.reduced_totient(8) == 2
+    assert sorrel.perfect_power(16) == (2, 4)
+    assert sorrel.perfect_power(16, big=False) == (4, 2)
+    assert sorrel.perfect_power(5) is False
+    assert [sorrel.multiplicity(5, n) for n in [8, 5, 25, 125, 250]] == [0, 1, 2, 3, 3]
+    assert sorrel.npartitions(25) == 1958
+    assert (sorrel.primorial(4), sorrel.primorial(4, nth=False)) == (210, 6)
+    assert (sorrel.igcd(5, 10, 15), sorrel.ilcm(5, 10, 15)) == (5, 30)
+    assert sorrel.integer_nthroot(26, 2) == (5, False)
+
+
+def test_names_that_sorrel_does_not_have_are_refused_by_name():
+    with pytest.raises(sorrel.Unsupported, match="sqrt"):
+        sorrel.sqrt  # noqa: B018
