@@ -2,7 +2,7 @@
 
 use crate::Multivariate;
 use crate::order::{Order, total};
-use crate::packing::Packing;
+use crate::packing::{Packed, Packing};
 use sorrel_base::{Error, Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_ring::{Domain, Ring, sum_text};
@@ -43,13 +43,13 @@ impl<E> MPoly<E> {
     }
 
     /// No terms yet, but room for so many.
-    fn with_room(words: usize, count: usize) -> MPoly<E> {
+    pub(crate) fn with_room(words: usize, count: usize) -> MPoly<E> {
         let monomials = Vec::with_capacity(count * words);
         MPoly { words, monomials, coefficients: Vec::with_capacity(count) }
     }
 
     /// Appends a term, which has to be lower than all others.
-    fn push(&mut self, monomial: &[u64], coefficient: E) {
+    pub(crate) fn push(&mut self, monomial: &[u64], coefficient: E) {
         self.monomials.extend_from_slice(monomial);
         self.coefficients.push(coefficient);
     }
@@ -228,6 +228,17 @@ impl<R: Ring> MPolyRing<R> {
         Ok(self.narrow(f))
     }
 
+    /// Whether this quotient of two monomials, in which no field is below zero, is a monomial.
+    pub(crate) fn is_monomial<K: Packed>(&self, packing: &Packing, quotient: &K) -> bool {
+        if self.order == Order::Lex {
+            return true;
+        }
+        let (mut words, mut fields) = (Vec::new(), vec![0; self.fields()]);
+        quotient.write(&mut words);
+        packing.unpack(&words, &mut fields);
+        self.order.is_monomial(&fields)
+    }
+
     /// The same polynomial in the narrowest packing, which is the only one that is allowed outside.
     pub(crate) fn narrow(&self, f: MPoly<R::Element>) -> MPoly<R::Element> {
         if f.words == self.packing(0).words() {
@@ -381,7 +392,7 @@ impl<R: Multivariate> Ring for MPolyRing<R> {
         exponent: u64,
         limits: &Limits,
     ) -> Result<Self::Element> {
-        self.raise(a, exponent, limits)
+        R::power_poly(self, a, exponent, limits)
     }
     fn characteristic(&self) -> Integer {
         self.base.characteristic()

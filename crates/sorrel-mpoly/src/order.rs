@@ -66,6 +66,15 @@ impl Order {
             }
         }
     }
+
+    /// Whether these fields belong to a monomial. The difference of two monomials may not.
+    pub(crate) fn is_monomial(self, fields: &[u64]) -> bool {
+        match (self, fields) {
+            (Order::Lex, _) | (_, []) => true,
+            (Order::Grlex, [degree, others @ ..]) => total(others) <= *degree,
+            (Order::Grevlex, fields) => fields.is_sorted_by(|a, b| a >= b),
+        }
+    }
 }
 
 /// The sum, or the largest word if that is too small.

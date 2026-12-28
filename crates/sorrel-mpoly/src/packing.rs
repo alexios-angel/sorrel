@@ -35,6 +35,11 @@ impl Packing {
         Ok(Packing::with_words(fields, fields.div_ceil(64 / bits)))
     }
 
+    /// The next packing with more room for each field.
+    pub fn wider(&self) -> Result<Packing> {
+        Packing::for_number(self.fields, 1 << (self.bits - 1))
+    }
+
     /// How many words a monomial takes.
     pub fn words(&self) -> usize {
         self.fields.div_ceil(self.per_word)
@@ -98,5 +103,83 @@ impl Packing {
             to.pack(&fields, &mut out);
         }
         out
+    }
+}
+
+/// A monomial as a value of its own, for a heap. All monomials there have the same packing.
+pub(crate) trait Packed: Ord + Clone {
+    /// The monomial with these words.
+    fn read(words: &[u64]) -> Self;
+    /// Appends the words.
+    fn write(&self, out: &mut Vec<u64>);
+    /// The product.
+    fn times(&self, other: &Self) -> Self;
+    /// Whether a field needs its top bit, the guard, so that no other monomial can be added.
+    fn is_too_large(&self, guard: u64) -> bool;
+    /// The quotient, if no field gets below zero.
+    fn over(&self, other: &Self, guard: u64) -> Option<Self>;
+}
+
+impl Packed for u64 {
+    fn read(words: &[u64]) -> u64 {
+        words[0]
+    }
+    fn write(&self, out: &mut Vec<u64>) {
+        out.push(*self);
+    }
+    #[inline]
+    fn times(&self, other: &u64) -> u64 {
+        self + other
+    }
+    #[inline]
+    fn is_too_large(&self, guard: u64) -> bool {
+        self & guard != 0
+    }
+    #[inline]
+    fn over(&self, other: &u64, guard: u64) -> Option<u64> {
+        // The top bit of a field stays when nothing had to be borrowed from it.
+        let difference = (self | guard) - other;
+        (difference & guard == guard).then_some(difference & !guard)
+    }
+}
+
+impl Packed for u128 {
+    fn read(words: &[u64]) -> u128 {
+        u128::from(words[0]) << 64 | u128::from(words[1])
+    }
+    fn write(&self, out: &mut Vec<u64>) {
+        out.extend([(self >> 64) as u64, *self as u64]);
+    }
+    #[inline]
+    fn times(&self, other: &u128) -> u128 {
+        self + other
+    }
+    #[inline]
+    fn is_too_large(&self, guard: u64) -> bool {
+        ((self >> 64) as u64 | *self as u64) & guard != 0
+    }
+    #[inline]
+    fn over(&self, other: &u128, guard: u64) -> Option<u128> {
+        let guard = u128::from(guard) << 64 | u128::from(guard);
+        let difference = (self | guard) - other;
+        (difference & guard == guard).then_some(difference & !guard)
+    }
+}
+
+impl Packed for Vec<u64> {
+    fn read(words: &[u64]) -> Vec<u64> {
+        words.to_vec()
+    }
+    fn write(&self, out: &mut Vec<u64>) {
+        out.extend(self);
+    }
+    fn times(&self, other: &Vec<u64>) -> Vec<u64> {
+        self.iter().zip(other).map(|(a, b)| a + b).collect()
+    }
+    fn is_too_large(&self, guard: u64) -> bool {
+        self.iter().any(|word| word & guard != 0)
+    }
+    fn over(&self, other: &Vec<u64>, guard: u64) -> Option<Vec<u64>> {
+        self.iter().zip(other).map(|(a, b)| a.over(b, guard)).collect()
     }
 }

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 const CELLS_PER_PRODUCT: u64 = 4;
 
 /// How the fields of a monomial become one number.
-enum Shape {
+pub(crate) enum Shape {
     /// The place in an array with so many entries in each direction.
     Places(Vec<u64>),
     /// The fields next to each other, with so many bits for each.
@@ -22,7 +22,7 @@ enum Shape {
 
 impl Shape {
     /// The keys of these monomials.
-    fn keys<K: Key>(&self, packing: &Packing, monomials: &[u64]) -> Vec<K> {
+    pub fn keys<K: Key>(&self, packing: &Packing, monomials: &[u64]) -> Vec<K> {
         let mut fields = vec![0; self.fields()];
         let mut key = |monomial| {
             packing.unpack(monomial, &mut fields);
@@ -55,7 +55,7 @@ impl Shape {
     }
 
     /// The monomials with these keys.
-    fn monomials<K: Key>(&self, packing: &Packing, keys: &[K]) -> Vec<u64> {
+    pub fn monomials<K: Key>(&self, packing: &Packing, keys: &[K]) -> Vec<u64> {
         let mut fields = vec![0; self.fields()];
         let mut out = Vec::with_capacity(keys.len() * packing.words());
         for key in keys {
@@ -65,7 +65,7 @@ impl Shape {
         out
     }
 
-    fn split(&self, mut key: u128, fields: &mut [u64]) {
+    pub fn split(&self, mut key: u128, fields: &mut [u64]) {
         match self {
             Shape::Places(sizes) => {
                 // All places fit into a word, and a word is divided much faster.

@@ -105,7 +105,7 @@ impl<K, N> Copy for Terms<'_, K, N> {}
 pub type Product<K, E> = (Vec<K>, Vec<E>);
 
 /// The sums that belong to one range of keys.
-trait Table<K, S: Sums> {
+pub(crate) trait Table<K, S: Sums> {
     /// Gets ready for keys from this one on.
     fn start(&mut self, low: K);
     /// Adds the product of two coefficients to the sum with this key.
@@ -115,9 +115,9 @@ trait Table<K, S: Sums> {
 }
 
 /// One sum for each key of the range.
-struct Cells<T> {
-    low: usize,
-    cells: Vec<T>,
+pub(crate) struct Cells<T> {
+    pub low: usize,
+    pub cells: Vec<T>,
 }
 
 impl<K: Key, S: Sums> Table<K, S> for Cells<S::Sum> {
@@ -209,11 +209,11 @@ impl<K: Key, S: Sums> Table<K, S> for Hashed<K, S::Sum> {
 }
 
 /// How many cells a range has when they are all added up. They fit into the smallest first cache.
-const CELLS: usize = 1 << 11;
+pub(crate) const CELLS: usize = 1 << 11;
 /// How many products a range has when its sums are in a hash table.
 const PRODUCTS: usize = 1 << 15;
 /// A row should have about this many products in a range, or finding their start takes too long.
-const PER_ROW: usize = 8;
+pub(crate) const PER_ROW: usize = 8;
 
 /// The product of two polynomials, of which the first one should be the shorter one. When there is a number
 /// of cells, all keys of the product are below it, and each key gets a cell.
@@ -290,7 +290,7 @@ fn by_ranges<K: Key, S: Sums>(
 
 /// Adds the products of one row that are in the range or were in an earlier one, and says whether there are any.
 #[inline]
-fn add_row<K: Key, S: Sums>(
+pub(crate) fn add_row<K: Key, S: Sums>(
     sums: &S,
     (key, number): (K, S::Number),
     b: Terms<K, S::Number>,

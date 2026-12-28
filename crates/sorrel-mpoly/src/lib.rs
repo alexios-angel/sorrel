@@ -14,15 +14,18 @@
 #![forbid(unsafe_code)]
 
 mod divide;
+mod exact;
 mod multiply;
 mod multivariate;
 mod order;
 mod packing;
 mod power;
 mod ranges;
+mod rationals;
 mod ring;
 mod sums;
 
+pub use divide::{Pair, Quotients};
 pub use multivariate::Multivariate;
 pub use order::Order;
 pub use ranges::{Key, Product, Terms};

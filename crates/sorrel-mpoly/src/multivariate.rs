@@ -1,14 +1,16 @@
 //! What each ring of coefficients does in its own way.
 
+use crate::exact;
 use crate::ranges::{self, Key, Product, Terms};
-use crate::ring::MPolyRing;
+use crate::ring::{MPoly, MPolyRing};
 use crate::sums::{LongSums, ResidueSums, RingSums, WordSums};
-use sorrel_base::{Limits, Result};
+use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{PolyResidues, SmallField};
 use sorrel_int::{Fraction, Integer};
 use sorrel_poly::{Coefficients, PolyRing};
 use sorrel_ring::{
-    Field, Integers, Kind, LongResidues, Rationals, Residues, Ring, ZZ, common_denominator,
+    Field, Integers, Kind, LongPrimeField, LongResiduesModN, PrimeField, Rationals, Residues,
+    ResiduesModN, Ring, ZZ, common_denominator,
 };
 
 /// An integer with more bits than this takes so long to multiply that the limits have to be asked then.
@@ -19,6 +21,10 @@ const LONG: usize = 1 << 12;
 /// Everything here has a version that is right for every ring, so a new ring only needs the line
 /// `impl Multivariate for NewRing {}`. A ring replaces a function where a benchmark shows that this pays.
 pub trait Multivariate: Ring {
+    /// Whether this is a domain, in which a product is only 0 when one of its factors is. Then the largest
+    /// exponents of a quotient are known before it is computed.
+    const IS_DOMAIN: bool = false;
+
     /// The product of two polynomials, of which the first one has no more terms than the second one. When
     /// there is a number of cells, all keys of the product are below it.
     fn mul_terms<K: Key>(
@@ -34,6 +40,39 @@ pub trait Multivariate: Ring {
         }
         let sums = RingSums { ring: self, limits: Some(limits) };
         multiply_with(&sums, a, b, cells, limits)
+    }
+
+    /// The quotient of two coefficients, if there is one. The second one is not 0.
+    fn quotient(
+        &self,
+        a: &Self::Element,
+        b: &Self::Element,
+        limits: &Limits,
+    ) -> Result<Option<Self::Element>> {
+        match self.divide_within(a, b, limits) {
+            Err(Error::NotInvertible(_)) => Ok(None),
+            quotient => quotient.map(Some),
+        }
+    }
+
+    /// The polynomial whose product with `b` is `a`, or an error if there is none. None of them is 0.
+    fn divide_polys(
+        ring: &MPolyRing<Self>,
+        a: &MPoly<Self::Element>,
+        b: &MPoly<Self::Element>,
+        limits: &Limits,
+    ) -> Result<MPoly<Self::Element>> {
+        ring.divide_only_by_heap(a, b, limits)
+    }
+
+    /// A power, or an error if a degree gets as large as 2^63.
+    fn power_poly(
+        ring: &MPolyRing<Self>,
+        f: &MPoly<Self::Element>,
+        exponent: u64,
+        limits: &Limits,
+    ) -> Result<MPoly<Self::Element>> {
+        ring.raise(f, exponent, limits)
     }
 }
 
@@ -72,6 +111,8 @@ fn by_lists<R: Ring, K: Key>(
 }
 
 impl Multivariate for Integers {
+    const IS_DOMAIN: bool = true;
+
     fn mul_terms<K: Key>(
         &self,
         a: Terms<'_, K, Integer>,
@@ -98,9 +139,27 @@ impl Multivariate for Integers {
         let sums = RingSums { ring: self, limits: is_long.then_some(limits) };
         multiply_with(&sums, a, b, cells, limits)
     }
+
+    fn quotient(&self, a: &Integer, b: &Integer, _: &Limits) -> Result<Option<Integer>> {
+        Ok(a.checked_quotient(b))
+    }
+
+    fn divide_polys(
+        ring: &MPolyRing<Integers>,
+        a: &MPoly<Integer>,
+        b: &MPoly<Integer>,
+        limits: &Limits,
+    ) -> Result<MPoly<Integer>> {
+        match exact::quotient_of_integers(ring, a, b, limits)? {
+            Some(quotient) => Ok(quotient),
+            None => ring.divide_only_by_heap(a, b, limits),
+        }
+    }
 }
 
 impl Multivariate for Rationals {
+    const IS_DOMAIN: bool = true;
+
     /// A product of integers after the denominators have been taken out.
     fn mul_terms<K: Key>(
         &self,
@@ -115,9 +174,41 @@ impl Multivariate for Rationals {
         let over = |x| Fraction::new(x, below.clone());
         Ok((keys, product.into_iter().map(over).collect::<Result<_>>()?))
     }
+
+    fn divide_polys(
+        ring: &MPolyRing<Rationals>,
+        a: &MPoly<Fraction>,
+        b: &MPoly<Fraction>,
+        limits: &Limits,
+    ) -> Result<MPoly<Fraction>> {
+        ring.divide_numerators(a, b, limits)
+    }
+
+    fn power_poly(
+        ring: &MPolyRing<Rationals>,
+        f: &MPoly<Fraction>,
+        exponent: u64,
+        limits: &Limits,
+    ) -> Result<MPoly<Fraction>> {
+        ring.raise_numerators(f, exponent, limits)
+    }
 }
 
-impl<T: Kind> Multivariate for Residues<T> {
+/// The product of two polynomials modulo a word.
+fn mul_residues<T: Kind, K: Key>(
+    ring: &Residues<T>,
+    a: Terms<K, u64>,
+    b: Terms<K, u64>,
+    cells: Option<usize>,
+    limits: &Limits,
+) -> Result<Product<K, u64>> {
+    if a.is_dense(&b, cells, |_| 100) {
+        return by_lists(ring, a, b, limits);
+    }
+    ranges::multiply(&ResidueSums::new(ring.modulus()), a, b, cells, limits)
+}
+
+impl Multivariate for ResiduesModN {
     fn mul_terms<K: Key>(
         &self,
         a: Terms<'_, K, u64>,
@@ -125,15 +216,45 @@ impl<T: Kind> Multivariate for Residues<T> {
         cells: Option<usize>,
         limits: &Limits,
     ) -> Result<Product<K, u64>> {
-        if a.is_dense(&b, cells, |_| 100) {
-            return by_lists(self, a, b, limits);
-        }
-        ranges::multiply(&ResidueSums::new(self.modulus()), a, b, cells, limits)
+        mul_residues(self, a, b, cells, limits)
     }
 }
 
-impl<T: Kind> Multivariate for LongResidues<T> {}
-impl Multivariate for SmallField {}
+impl Multivariate for PrimeField {
+    const IS_DOMAIN: bool = true;
+
+    fn mul_terms<K: Key>(
+        &self,
+        a: Terms<'_, K, u64>,
+        b: Terms<'_, K, u64>,
+        cells: Option<usize>,
+        limits: &Limits,
+    ) -> Result<Product<K, u64>> {
+        mul_residues(self, a, b, cells, limits)
+    }
+
+    fn divide_polys(
+        ring: &MPolyRing<PrimeField>,
+        a: &MPoly<u64>,
+        b: &MPoly<u64>,
+        limits: &Limits,
+    ) -> Result<MPoly<u64>> {
+        match exact::quotient_of_residues(ring, a, b, limits)? {
+            Some(quotient) => Ok(quotient),
+            None => ring.divide_only_by_heap(a, b, limits),
+        }
+    }
+}
+
+impl Multivariate for LongResiduesModN {}
+impl Multivariate for LongPrimeField {
+    const IS_DOMAIN: bool = true;
+}
+impl Multivariate for SmallField {
+    const IS_DOMAIN: bool = true;
+}
 impl<F: Field + Coefficients, T: Kind> Multivariate for PolyResidues<F, T> {}
 impl<R: Ring> Multivariate for PolyRing<R> {}
-impl<R: Multivariate> Multivariate for MPolyRing<R> {}
+impl<R: Multivariate> Multivariate for MPolyRing<R> {
+    const IS_DOMAIN: bool = R::IS_DOMAIN;
+}
