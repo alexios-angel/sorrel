@@ -197,6 +197,7 @@ name = "sorrel-mpoly"
 version = "0.1.0"
 dependencies = [
  "sorrel-base",
+ "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
  "sorrel-matrix",
