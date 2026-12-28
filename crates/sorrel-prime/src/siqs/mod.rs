@@ -29,9 +29,10 @@ const EXTRA: usize = 32;
 /// How many primes the base holds, how wide half the sieve interval is, and how many of the
 /// smallest primes are left out of the sieve, by the bits of the number.
 ///
-/// The rows up to 155 bits are those of FLINT's quadratic sieve, which were measured; the larger
-/// ones follow the usual growth of the base and were measured here on products of two primes of
-/// equal size.
+/// The sizes of the base and the primes left out from 100 to 155 bits are taken from rows of the
+/// measured table of FLINT 3.6.0 (`src/qsieve.h`, Copyright (C) 2006, 2011, 2016
+/// William Hart, Copyright (C) 2015 Nitin Kumar, LGPL-3.0-or-later). The widths, the smaller rows
+/// and the larger ones were chosen here and measured on products of two primes of equal size.
 const TUNE: [(usize, usize, u32, usize); 14] = [
     (64, 60, 2048, 4),
     (80, 100, 4096, 5),

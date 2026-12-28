@@ -10,6 +10,7 @@ These are the files, and where their code comes from:
 
   crates/sorrel-base/src/limits.rs    Zorn, crates/zorn-sat/src/budget.rs
   crates/sorrel-py/src/work.rs        Zorn, crates/zorn-py/src/solver.rs
+  crates/sorrel-prime/src/siqs/mod.rs FLINT 3.6.0, src/qsieve.h (sizes of the factor base)
   tests/test_crates.py                Zorn, tests/test_crates.py
 
 Zorn is Copyright 2026 Alexios Angel, and it is under the Apache License, version 2.0, WITH
