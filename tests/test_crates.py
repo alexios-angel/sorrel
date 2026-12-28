@@ -20,8 +20,9 @@ USES = {
     "sorrel-poly": "base int ring",
     "sorrel-finite": "base int ring poly",
     "sorrel-matrix": "base int ring poly finite",
+    "sorrel-factor": "base int ring poly finite",
     "sorrel-py": "base int ring poly finite matrix",
-    "sorrel-bench": "base word int ring poly finite matrix",
+    "sorrel-bench": "base word int ring poly finite matrix factor",
 }
 
 # Files that may contain unsafe code, and why there is no other way.

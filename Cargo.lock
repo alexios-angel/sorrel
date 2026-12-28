@@ -142,12 +142,24 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "sorrel-base",
+ "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
  "sorrel-matrix",
  "sorrel-poly",
  "sorrel-ring",
  "sorrel-word",
+]
+
+[[package]]
+name = "sorrel-factor"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-finite",
+ "sorrel-int",
+ "sorrel-poly",
+ "sorrel-ring",
 ]
 
 [[package]]
