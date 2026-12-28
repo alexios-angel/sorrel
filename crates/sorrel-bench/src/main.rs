@@ -12,6 +12,7 @@ mod numbers;
 mod polynomials;
 mod question;
 mod run;
+mod several;
 
 use question::Question;
 use run::Run;
@@ -50,6 +51,7 @@ fn main() -> ExitCode {
         polynomials::answer,
         matrices::answer,
         expressions::answer,
+        several::answer,
         factors::answer,
     ];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {

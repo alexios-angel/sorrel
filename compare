@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import container  # noqa: E402
 
 AREAS = ["Integers", "Fractions", "Integers mod n", "GF(p^k)", "Polynomials", "Matrices",
-         "Factoring"]  # fmt: skip
+         "Factoring", "Several variables"]  # fmt: skip
 
 
 def ask(setting: str, areas: list[str], count: int, options: argparse.Namespace) -> Counter[tuple]:

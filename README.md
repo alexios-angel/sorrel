@@ -559,6 +559,8 @@ assert_eq!(determinant, number(2, -6));
 
 `laws::check` tries the laws that every ring obeys, and all functions for whole lists. When a benchmark
 shows that one of these functions is too slow, the ring replaces it, and everything above gets faster.
+One more line, `impl sorrel_mpoly::Multivariate for Gaussian {}`, makes polynomials in several variables
+with coefficients in this ring.
 
 Python can use the rings in one list, at the end of `crates/sorrel-py/src/rings.rs`. A new one also needs
 its lines in the table of conversions, `crates/sorrel-py/src/convert.rs`.

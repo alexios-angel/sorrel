@@ -338,6 +338,48 @@ new = "entries.chunks_exact_mut(size).for_each(|line| line.swap(top, top));"
 test = "-p sorrel-matrix --lib"
 
 [[mistake]]
+why = "an exponent may take the bit that shows when a sum of exponents is too large"
+file = "crates/sorrel-mpoly/src/packing.rs"
+old = "let bits = (65 - largest.leading_zeros() as usize).max(2);"
+new = "let bits = (64 - largest.leading_zeros() as usize).max(2);"
+test = "-p sorrel-mpoly --test arithmetic"
+
+[[mistake]]
+why = "the fields of the order grevlex become exponents in the wrong direction"
+file = "crates/sorrel-mpoly/src/order.rs"
+old = "for i in (1..fields.len()).rev() {"
+new = "for i in 1..fields.len() {"
+test = "-p sorrel-mpoly --test arithmetic"
+
+[[mistake]]
+why = "a resultant changes its sign whenever the polynomials change places"
+file = "crates/sorrel-mpoly/src/resultant.rs"
+old = "let is_odd = a.len() < b.len() && (a.len() - 1) * (b.len() - 1) % 2 == 1;"
+new = "let is_odd = a.len() < b.len();"
+test = "-p sorrel-mpoly --test resultants"
+
+[[mistake]]
+why = "an exact division by a number doesn't look at the remainder"
+file = "crates/sorrel-mpoly/src/exact.rs"
+old = "if number * self.lead != sum {"
+new = "if number * self.lead != sum && false {"
+test = "-p sorrel-mpoly --test division"
+
+[[mistake]]
+why = "a common divisor forgets the monomial that both polynomials share"
+file = "crates/sorrel-mpoly/src/gcd.rs"
+old = "e * self.steps[variable] + self.lowest[0][variable].min(self.lowest[1][variable])"
+new = "e * self.steps[variable]"
+test = "-p sorrel-mpoly --test divisors"
+
+[[mistake]]
+why = "a derivative multiplies each term by one less than its exponent"
+file = "crates/sorrel-mpoly/src/calculus.rs"
+old = "let factor = self.base().integer(&Integer::from(exponents[i]));"
+new = "let factor = self.base().integer(&Integer::from(exponents[i] - 1));"
+test = "-p sorrel-mpoly --test parts"
+
+[[mistake]]
 why = "the sign of a number is missing in the hash of an answer"
 file = "crates/sorrel-bench/src/run.rs"
 old = "self.put_word(2 * digits.len() as u64 + u64::from(is_negative));"
@@ -385,6 +427,13 @@ file = "crates/sorrel-py/src/arrays.rs"
 old = "[rows, columns] => (rows, columns),"
 new = "[rows, columns] => (columns, rows),"
 test = "pytest tests/test_matrices.py"
+
+[[mistake]]
+why = "a polynomial in one variable goes into every ring in several variables"
+file = "crates/sorrel-py/src/convert.rs"
+old = "(Variables::One(x), Variables::Several(names, _)) => names.contains(x),"
+new = "(Variables::One(_), Variables::Several(names, _)) => !names.is_empty(),"
+test = "pytest tests/test_several.py"
 
 [[mistake]]
 why = "a long call keeps Python to itself"
