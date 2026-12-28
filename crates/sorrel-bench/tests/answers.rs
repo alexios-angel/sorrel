@@ -32,12 +32,21 @@ fn hash(numbers: &[i64]) -> String {
     format!("{hash:016x}")
 }
 
+/// Starts the program. For another processor, `./platforms` says in EMULATOR what has to run it.
+fn program() -> Command {
+    let program = env!("CARGO_BIN_EXE_sorrel-bench");
+    let emulator = std::env::var("EMULATOR").unwrap_or_default();
+    let mut words = emulator.split_whitespace().chain([program]);
+    let mut command = Command::new(words.next().unwrap());
+    command.args(words);
+    command
+}
+
 /// The exit code, and the last word of what the program printed.
 fn ask(name: &str, bytes: &[u8]) -> (Option<i32>, String) {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::write(&path, bytes).unwrap();
-    let output =
-        Command::new(env!("CARGO_BIN_EXE_sorrel-bench")).arg(path).arg("0.001").output().unwrap();
+    let output = program().arg(path).arg("0.001").output().unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
     (output.status.code(), text.split_whitespace().last().unwrap_or_default().to_string())
 }
