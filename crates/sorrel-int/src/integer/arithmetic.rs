@@ -12,9 +12,9 @@ use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Shl, Shr, Sub, SubAssign};
 const SHORT: usize = 16;
 
 /// Asks for the memory of a number with this many digits. An index has to be able to count its bits, or
-/// `bits` would be wrong. Only where addresses have 32 bits is there enough memory for a longer one.
+/// `bits` would be wrong. With 64 bits, no memory holds a number that is too long for that.
 fn room(digits: usize, limits: &Limits) -> Result<Room> {
-    if digits > usize::MAX / 128 {
+    if usize::BITS < 64 && digits > usize::MAX / 128 {
         return Err(Error::Stopped(Stop::Memory));
     }
     limits.room(8 * digits)
