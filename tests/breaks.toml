@@ -806,6 +806,20 @@ new = "let term = |(e, c): &(Vec<u64>, &E)| (e.to_vec(), (*c).clone());"
 test = "-p sorrel-mpoly --test parts"
 
 [[mistake]]
+why = "a power of the highest coefficient is missing after a division in one variable"
+file = "crates/sorrel-mpoly/src/one_variable.rs"
+old = "            left -= 1;"
+new = "            left = left.saturating_sub(2);"
+test = "-p sorrel-mpoly --test division"
+
+[[mistake]]
+why = "a shift between two factors isn't tried out"
+file = "crates/sorrel-mpoly/src/shifts.rs"
+old = "(shifted == s.factor).then_some(shift)"
+new = "(!shifted.is_empty()).then_some(shift)"
+test = "-p sorrel-mpoly --test factors"
+
+[[mistake]]
 why = "a polynomial over a finite field counts as irreducible when its factors all have one degree"
 file = "crates/sorrel-factor/src/finite.rs"
 old = "Ok(matches!(parts.as_slice(), [(degree, _)] if *degree + 1 == f.len()))"
