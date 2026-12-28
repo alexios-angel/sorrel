@@ -58,9 +58,9 @@ impl<R: Multivariate> MPolyRing<R> {
         let packing = Packing::for_number(self.fields(), top.saturating_mul(exponent))?;
         // The binomials get about as long as this, in words.
         let words = exponent as f64 * (f.len() as f64).log2() / 64.0;
-        let by_binomials = most_terms(f.len(), exponent) * (PER_TERM + words);
-        if by_binomials < time_by_squares(f.len(), &largest, exponent) {
-            let _room = limits.room((by_binomials * size_of::<R::Element>() as f64) as usize)?;
+        let terms = most_terms(f.len(), exponent);
+        if terms * (PER_TERM + words) < time_by_squares(f.len(), &largest, exponent) {
+            let _room = limits.room(self.bytes_by_binomials(terms, words, &packing))?;
             let power = self.power_by_binomials(f, exponent as usize, &packing, limits)?;
             return self.assemble(self.packing_of(&power), power.monomials, power.coefficients);
         }
@@ -72,6 +72,14 @@ impl<R: Multivariate> MPolyRing<R> {
             }
         }
         Ok(power)
+    }
+
+    /// How many bytes a power takes by the binomial theorem. While the terms are put in order, each one
+    /// is there about four times. Over a finite ring the coefficients don't get longer.
+    fn bytes_by_binomials(&self, terms: f64, words: f64, packing: &Packing) -> usize {
+        let words = if self.base().characteristic().is_zero() { words } else { 0.0 };
+        let monomial_and_number = 8 * packing.words() + size_of::<R::Element>();
+        (4.0 * terms * (monomial_and_number as f64 + 8.0 * words)) as usize
     }
 
     /// A power of at most one term, or the power 0 or 1 of anything.
@@ -136,6 +144,7 @@ impl<R: Multivariate> MPolyRing<R> {
         let (mut monomials, mut coefficients) = (Vec::new(), Vec::new());
         let mut times = Integer::ONE;
         for e in (0..=exponent).rev() {
+            limits.check()?;
             if let [number] = &of_term[e].coefficients[..] {
                 let number = self.base().mul(number, &self.base().integer(&times));
                 let term = MPoly { coefficients: vec![number], ..of_term[e].clone() };

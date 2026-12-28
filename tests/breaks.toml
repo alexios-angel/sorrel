@@ -709,6 +709,21 @@ new = "let bound = &Integer::ONE << (2 * weight);"
 test = "-p sorrel-factor --tests"
 
 [[mistake]]
+why = "a power by the binomial theorem never looks at the clock"
+file = "crates/sorrel-mpoly/src/power.rs"
+old = """        for e in (0..=exponent).rev() {
+            limits.check()?;"""
+new = "        for e in (0..=exponent).rev() {"
+test = "-p sorrel-mpoly --test arithmetic"
+
+[[mistake]]
+why = "a power asks for as many bytes as it takes steps"
+file = "crates/sorrel-mpoly/src/power.rs"
+old = "(4.0 * terms * (monomial_and_number as f64 + 8.0 * words)) as usize"
+new = "(22.0 * terms * (monomial_and_number as f64 + 8.0 * words)) as usize"
+test = "-p sorrel-mpoly --test arithmetic"
+
+[[mistake]]
 why = "the kernel leaves a remainder that is p or more, without AVX2"
 file = "kernels/matrix.mlir"
 old = '%smaller = arith.minui %rest, %other : i64'

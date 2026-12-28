@@ -1,6 +1,6 @@
 //! No input may make the library panic or run out of stack, and long work can be stopped.
 
-use sorrel_base::{Error, Limits, Result};
+use sorrel_base::{Error, Limits, Result, Stop};
 use sorrel_expr::{Expr, Names};
 use std::thread;
 
@@ -82,9 +82,10 @@ fn deep_text_is_refused_or_read() {
 #[test]
 fn a_long_expansion_can_be_stopped() -> Result<()> {
     let limits = Limits::none().with_seconds(0.2)?;
-    let f = Expr::read("(a + b + c + d + e + f + g)**60", &Limits::none())?;
+    // This has 5,245,786 terms, for which most computers have enough memory.
+    let f = Expr::read("(a + b + c + d + e + f + g)**36", &Limits::none())?;
     let start = std::time::Instant::now();
-    assert!(matches!(f.expand(&limits), Err(Error::Stopped(_))));
+    assert_eq!(f.expand(&limits), Err(Error::Stopped(Stop::Time)));
     assert!(start.elapsed().as_secs_f64() < 2.0);
     Ok(())
 }

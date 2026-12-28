@@ -245,3 +245,15 @@ fn limits_stop_the_work() {
     let limits = NONE.with_bytes(1 << 20);
     assert_eq!(ring.power_within(&sum, 60, &limits), Err(Error::Stopped(Stop::Memory)));
 }
+
+#[test]
+fn a_power_keeps_to_its_limits() {
+    let ring = MPolyRing::new(ZZ, names(5), Order::Lex).unwrap();
+    let sum = (0..5).fold(ring.one(), |sum, i| ring.add(&sum, &ring.generator(i).unwrap()));
+    // Its 53,130 terms take 8 MB while they are put in order, and no more than that may be asked for.
+    let power = ring.power_within(&sum, 20, &NONE.with_bytes(12 << 20));
+    assert_eq!(power.map(|power| power.len()), Ok(53_130));
+    // This one has 1,221,759 terms.
+    let limits = NONE.with_seconds(0.02).unwrap();
+    assert_eq!(ring.power_within(&sum, 40, &limits), Err(Error::Stopped(Stop::Time)));
+}
