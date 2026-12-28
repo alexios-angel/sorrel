@@ -73,7 +73,8 @@ fn check_long_products<R: Ring>(ring: &R, a: &[R::Element], b: &[R::Element]) {
 
 #[test]
 fn long_polynomials() {
-    let field = PrimeField::new(1_073_741_789).unwrap();
+    let [field, word] =
+        [1_073_741_789, 18_446_744_073_709_551_557].map(|p| PrimeField::new(p).unwrap());
     let long = LongPrimeField::trusting(Integer::from(2).power(127) - 1).unwrap();
     for (count, digits) in [(7, 1), (9, 2), (30, 1), (45, 1), (61, 1), (100, 2), (70, 7), (20, 40)]
     {
@@ -82,6 +83,8 @@ fn long_polynomials() {
         check_long_products(&ZZ, &b, &a);
         let into = |list: &[Integer]| list.iter().map(|n| field.integer(n)).collect::<Vec<_>>();
         check_long_products(&field, &into(&a), &into(&b));
+        let into = |list: &[Integer]| list.iter().map(|n| word.integer(n)).collect::<Vec<_>>();
+        check_long_products(&word, &into(&a), &into(&b));
         let into = |list: &[Integer]| list.iter().map(|n| long.integer(n)).collect::<Vec<_>>();
         check_long_products(&long, &into(&a), &into(&b));
         let into = |list: &[Integer]| {
@@ -89,6 +92,21 @@ fn long_polynomials() {
             list.iter().enumerate().map(|pair| fraction(pair).unwrap()).collect::<Vec<_>>()
         };
         check_long_products(&QQ, &into(&a), &into(&b));
+    }
+}
+
+/// Coefficients that are as large as their number of bits allows, so that the sums are as well.
+#[test]
+fn largest_coefficients() {
+    for (count, bits) in [(4, 62), (20, 63), (40, 61), (59, 60), (20, 2560), (70, 2563)] {
+        let largest = Integer::from(2).power(bits) - 1;
+        let (a, b) = (vec![largest.clone(); count], vec![-&largest; count + 9]);
+        check_long_products(&ZZ, &a, &a);
+        check_long_products(&ZZ, &a, &b);
+        // As matrices, a row times a column has the same sum.
+        let shape = [1, count, 1];
+        let entry = ZZ.mul_matrices(shape, &a, &b[..count], &Limits::none()).unwrap();
+        assert_eq!(entry, [-(&largest * &largest) * Integer::from(count)]);
     }
 }
 

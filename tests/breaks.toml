@@ -1,0 +1,401 @@
+# Mistakes that a test has to notice. break.py makes them one at a time in a copy of the code.
+# `old` has to be there exactly once. `test` has the arguments for `cargo test`, or begins with `pytest`.
+
+[[mistake]]
+why = "what other tables take is forgotten in the limit on memory"
+file = "crates/sorrel-base/src/limits.rs"
+old = "now.checked_add(bytes).filter(|sum| sum <= allowed)"
+new = "now.checked_add(bytes).filter(|_| bytes <= *allowed)"
+test = "-p sorrel-base --lib"
+
+[[mistake]]
+why = "an interrupt is only looked at when there is a limit on time"
+file = "crates/sorrel-base/src/limits.rs"
+old = "if self.deadline.is_none() && self.interrupt.is_none() {"
+new = "if self.deadline.is_none() {"
+test = "-p sorrel-base --lib"
+
+[[mistake]]
+why = "a remainder that is still too large stays as it is"
+file = "crates/sorrel-word/src/modulus.rs"
+old = "        if rest >= self.normalized {\n"
+new = "        if false && rest >= self.normalized {\n"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "one product too many is added before the sum is reduced"
+file = "crates/sorrel-word/src/modulus.rs"
+old = "1usize << (128 - 2 * self.bits()).min(6)"
+new = "1usize << (129 - 2 * self.bits()).min(6)"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "the second half of the test for primes is left out"
+file = "crates/sorrel-word/src/prime.rs"
+old = "test.passes_base_two() && test.passes_lucas()"
+new = "test.passes_base_two()"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "two primes are too few for the sums in a long product"
+file = "crates/sorrel-word/src/convolution.rs"
+old = "let count = bits(2 * digits + 16) + 1;"
+new = "let count = 1;"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "the numbers of a product may be a bit longer than the primes tell apart"
+file = "crates/sorrel-word/src/convolution.rs"
+old = "let needed = a_bits + b_bits + bits(a.len().min(b.len())) + 1;"
+new = "let needed = a_bits + b_bits;"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "the parts of a long matrix product are added without a reduction"
+file = "crates/sorrel-word/src/matrix.rs"
+old = "out.for_each(|(out, &x)| *out = add(*out, x, self.p));"
+new = "out.for_each(|(out, &x)| *out += u64::from(x));"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "every second block of rows is left out modulo 2"
+file = "crates/sorrel-word/src/bits.rs"
+old = "(bits >> (block % 2 * 32)) as u32"
+new = "(bits >> (block % 2 * 16)) as u32"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "the transform forgets one of its lengths"
+file = "crates/sorrel-word/src/transform/mod.rs"
+old = "if whole < SHORT { whole } else { coefficients.next_multiple_of(whole / 8) }"
+new = "if whole < SHORT { whole } else { coefficients.next_multiple_of(whole / 4) }"
+test = "-p sorrel-word --lib"
+
+[[mistake]]
+why = "a carry stops above the shorter number"
+file = "crates/sorrel-int/src/digits/mod.rs"
+old = "        (*out, carry) = a.overflowing_add(u64::from(carry));\n"
+new = "        *out = a.wrapping_add(u64::from(std::mem::take(&mut carry)));\n"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "the carry of the two outer products is lost in Karatsuba's method"
+file = "crates/sorrel-int/src/digits/multiply.rs"
+old = "sum[middle.len()] = u64::from(add(&mut sum[..middle.len()], low, high));"
+new = "sum[middle.len()] = 0 * u64::from(add(&mut sum[..middle.len()], low, high));"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "a guess for a quotient is mended only once"
+file = "crates/sorrel-int/src/digits/divide.rs"
+old = "    while is_negative {\n"
+new = "    if is_negative {\n"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "the largest digit of a quotient gets no special treatment"
+file = "crates/sorrel-int/src/digits/divide.rs"
+old = "    if highest == top.value {\n"
+new = "    if highest == top.value && size > 1000 {\n"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "Lehmer's steps go on when the digits don't decide them"
+file = "crates/sorrel-int/src/digits/gcd.rs"
+old = "if rest < floor.saturating_add(u128::from(y))"
+new = "if rest < floor"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "a carry out of the highest digit is forgotten in Montgomery's reduction"
+file = "crates/sorrel-int/src/montgomery.rs"
+old = "if is_over || compare(high, &self.n) != Ordering::Less {"
+new = "if (is_over && high.len() > 1000) || compare(high, &self.n) != Ordering::Less {"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "a sum of fractions isn't in lowest terms"
+file = "crates/sorrel-int/src/fraction.rs"
+old = "    reduce(numerator, left * &b.denominator, &common)\n"
+new = "    reduce(numerator, left * &b.denominator, &Integer::ONE)\n"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "zeros in the middle of a long decimal number are left out"
+file = "crates/sorrel-int/src/digits/decimal.rs"
+old = "write(text, &rest[..divisor.len()], smaller, low_places, limits)"
+new = "write(text, &rest[..divisor.len()], smaller, 0, limits)"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "a square root is one too large"
+file = "crates/sorrel-int/src/integer/root.rs"
+old = "        while rest.is_negative() {\n"
+new = "        while rest.is_negative() && root.is_even() {\n"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "the quotient of negative numbers is rounded towards zero"
+file = "crates/sorrel-int/src/integer/divide.rs"
+old = "if !rest.is_zero() && rest.is_negative() != divisor.is_negative() {"
+new = "if !rest.is_zero() && rest.is_negative() && divisor.is_negative() {"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "a fraction with too large a denominator is taken for the right one"
+file = "crates/sorrel-int/src/integer/factors.rs"
+old = "let is_right = below <= *most[1] && above.gcd_within(&below, limits)?.is_one();"
+new = "let is_right = above.gcd_within(&below, limits)?.is_one();"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "a power modulo an even number uses the wrong half"
+file = "crates/sorrel-int/src/integer/power.rs"
+old = "if twos == 0 { Ok(power) } else { power.shift_left(twos * exponent as usize, limits) }"
+new = "if twos == 0 { Ok(power) } else { power.shift_left(twos, limits) }"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "a sum of small products forgets what doesn't fit into two words"
+file = "crates/sorrel-int/src/integer/arithmetic.rs"
+old = "high += (product >> 127) as i64 + i64::from(carry);"
+new = "high += (product >> 127) as i64;"
+test = "-p sorrel-int --lib"
+
+[[mistake]]
+why = "the modulus itself is left over after a sum"
+file = "crates/sorrel-ring/src/long_residues.rs"
+old = "if sum >= *self.modulus { sum - &*self.modulus } else { sum }"
+new = "if sum > *self.modulus { sum - &*self.modulus } else { sum }"
+test = "-p sorrel-ring --test laws"
+
+[[mistake]]
+why = "coefficients run into each other in one long product"
+file = "crates/sorrel-ring/src/integer_lists.rs"
+old = "let width = bits.0 + bits.1 + short.ilog2() as usize + 3;"
+new = "let width = bits.0 + bits.1 + 1;"
+test = "-p sorrel-ring --test laws"
+
+[[mistake]]
+why = "a negative coefficient doesn't give back what it borrowed"
+file = "crates/sorrel-ring/src/integer_lists.rs"
+old = "let x = bits_of(digits, i * width, width) + i64::from(has_borrowed);"
+new = "let x = bits_of(digits, i * width, width) + i64::from(has_borrowed && i > 1000);"
+test = "-p sorrel-ring --test laws"
+
+[[mistake]]
+why = "the power of the denominator is missing in a value at a fraction"
+file = "crates/sorrel-ring/src/fraction_lists.rs"
+old = "Ok(over(sum, &(&below * power)))"
+new = "Ok(over(sum * power, &below))"
+test = "-p sorrel-ring --test laws"
+
+[[mistake]]
+why = "large numbers known by their remainders lose their sign"
+file = "crates/sorrel-ring/src/remainders.rs"
+old = "let signed = |x: &Integer| if *x > half { x - &self.modulus } else { x.clone() };"
+new = "let signed = |x: &Integer| if *x > self.modulus { x - &half } else { x.clone() };"
+test = "-p sorrel-ring --lib"
+
+[[mistake]]
+why = "Karatsuba's method over any ring leaves one part in the middle"
+file = "crates/sorrel-ring/src/lists.rs"
+old = "for part in [&lowest, &highest] {"
+new = "for part in [&lowest] {"
+test = "-p sorrel-ring --test laws"
+
+[[mistake]]
+why = "the sign of a determinant of steps is ignored"
+file = "crates/sorrel-poly/src/gcd.rs"
+old = "Ok(if self.is_odd { ring.sub(&minus, &plus) } else { ring.sub(&plus, &minus) })"
+new = "Ok(ring.sub(&plus, &minus))"
+test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "a resultant has the wrong sign for two odd degrees"
+file = "crates/sorrel-poly/src/gcd.rs"
+old = "if (a.len() - 1) * (b.len() - 1) % 2 == 1 {"
+new = "if (a.len() - 1) * (b.len() - 1) % 2 == 2 {"
+test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "a common divisor modulo a few primes isn't tried on the first polynomial"
+file = "crates/sorrel-poly/src/integers.rs"
+old = "            && divides(ring, &common, a, limits)\n"
+new = ""
+test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "a common divisor modulo a few primes isn't tried on the second polynomial"
+file = "crates/sorrel-poly/src/integers.rs"
+old = "            && divides(ring, &common, b, limits)\n"
+new = ""
+test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "a resultant is taken from too few primes"
+file = "crates/sorrel-poly/src/integers.rs"
+old = "if 2 * known.modulus().bits() > bound.bits() + 4 {"
+new = "if 4 * known.modulus().bits() > bound.bits() + 4 {"
+test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "the highest coefficients are wrong in a remainder by a long divisor"
+file = "crates/sorrel-poly/src/divide.rs"
+old = "let product = base.mul_polys(low, &self.divisor[..count], limits)?;"
+new = "let product = base.mul_polys(low, &self.divisor[..count.min(400)], limits)?;"
+test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "the lowest coefficient is forgotten when two rows are taken away at once"
+file = "crates/sorrel-ring/src/residues.rs"
+old = "row[0] = m.mul_add(factors[0], below[0], row[0]);"
+new = "row[0] = m.mul_add(factors[0], row[0], below[0]);"
+test = "-p sorrel-ring --test laws"
+
+[[mistake]]
+why = "one number in a table of primes isn't prime"
+file = "crates/sorrel-ring/src/remainders.rs"
+old = " 143, 153, 167,"
+new = " 143, 155, 167,"
+test = "-p sorrel-ring --lib"
+
+[[mistake]]
+why = "two equal points are no error in an interpolation"
+file = "crates/sorrel-poly/src/points.rs"
+old = "self.base().divide(value, slope).map_err(twice)"
+new = "self.base().divide(value, slope).map_err(twice).or(Ok(self.base().zero()))"
+test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "a product of two factors of the same degree passes for one without factors"
+file = "crates/sorrel-finite/src/modulus.rs"
+old = "let is_checked = step < degree && degree % step == 0 && is_prime(degree / step);"
+new = "let is_checked = step < degree / 2 && degree % step == 0 && is_prime(degree / step);"
+test = "-p sorrel-finite --lib"
+
+[[mistake]]
+why = "two products of elements overlap in one long product"
+file = "crates/sorrel-finite/src/products.rs"
+old = "let places = (2 * degree).saturating_sub(1).max(1);"
+new = "let places = (2 * degree).saturating_sub(2).max(1);"
+test = "-p sorrel-finite --lib"
+
+[[mistake]]
+why = "the negative of an element is the element, as if 1 + 1 were always 0"
+file = "crates/sorrel-finite/src/small.rs"
+old = "let is_even = self.units % 2 == 1;"
+new = "let is_even = self.units % 2 == 1 || self.units > 20;"
+test = "-p sorrel-finite --lib"
+
+[[mistake]]
+why = "an element with a common factor gets an inverse"
+file = "crates/sorrel-finite/src/residues.rs"
+old = "        if common.len() > 1 {\n"
+new = "        if common.len() > 1000 {\n"
+test = "-p sorrel-finite --lib"
+
+[[mistake]]
+why = "a determinant ignores that rows changed places"
+file = "crates/sorrel-matrix/src/elimination.rs"
+old = "            self.is_odd = !self.is_odd;\n"
+new = "            self.is_odd = false;\n"
+test = "-p sorrel-matrix --lib"
+
+[[mistake]]
+why = "a guess for the solution of equations isn't tried out"
+file = "crates/sorrel-matrix/src/lifting.rs"
+old = "Ok(guess.filter(is_right))"
+new = "Ok(guess.filter(|x| is_right(x) || true))"
+test = "-p sorrel-matrix --lib"
+
+[[mistake]]
+why = "a determinant is taken from too few primes"
+file = "crates/sorrel-matrix/src/integers.rs"
+old = "let bound = lifting.bound().div_rem(&divisor)?.0 * 2;"
+new = "let bound = lifting.bound().div_rem(&divisor)?.0 * 0;"
+test = "-p sorrel-matrix --lib"
+
+[[mistake]]
+why = "a rank modulo one prime is taken for the true one"
+file = "crates/sorrel-matrix/src/integers.rs"
+old = "rank if rank == a.rows().min(a.columns()) => Ok(rank),"
+new = "rank if rank <= a.rows().min(a.columns()) => Ok(rank),"
+test = "-p sorrel-matrix --lib"
+
+[[mistake]]
+why = "the pivots modulo a prime are taken for the true ones"
+file = "crates/sorrel-matrix/src/integers.rs"
+old = "if reduced.is_right_for(a, limits)? {"
+new = "if reduced.is_right_for(a, limits)? || true {"
+test = "-p sorrel-matrix --lib"
+
+[[mistake]]
+why = "columns don't follow the rows on the way to a characteristic polynomial"
+file = "crates/sorrel-matrix/src/elimination.rs"
+old = "entries.chunks_exact_mut(size).for_each(|line| line.swap(top, row));"
+new = "entries.chunks_exact_mut(size).for_each(|line| line.swap(top, top));"
+test = "-p sorrel-matrix --lib"
+
+[[mistake]]
+why = "the sign of a number is missing in the hash of an answer"
+file = "crates/sorrel-bench/src/run.rs"
+old = "self.put_word(2 * digits.len() as u64 + u64::from(is_negative));"
+new = "self.put_word(2 * digits.len() as u64 + u64::from(is_negative && digits.len() > 1));"
+test = "-p sorrel-bench"
+
+[[mistake]]
+why = "the smallest negative number of its length is read as a positive one"
+file = "crates/sorrel-bench/src/question.rs"
+old = "bytes.last().is_some_and(|&byte| byte >= 128)"
+new = "bytes.last().is_some_and(|&byte| byte > 128)"
+test = "-p sorrel-bench"
+
+[[mistake]]
+why = "numbers from two different fields can be added"
+file = "crates/sorrel-py/src/convert.rs"
+old = "(Kind::Prime(p), Kind::Extension(q)) => p == q,"
+new = "(Kind::Prime(p), Kind::Extension(q)) => p <= q,"
+test = "pytest tests/test_rings.py tests/test_numbers.py"
+
+[[mistake]]
+why = "a power modulo a negative number has the wrong sign"
+file = "crates/sorrel-py/src/operators.rs"
+old = "let is_below = m.value.is_negative() && !power.is_zero();"
+new = "let is_below = m.value.is_negative() && power.is_zero();"
+test = "pytest tests/test_numbers.py"
+
+[[mistake]]
+why = "a fraction as the last coefficient is shown as a rounded number"
+file = "crates/sorrel-py/src/convert.rs"
+old = 'format!("{start}{sign}QQ({above}, {below})")'
+new = 'format!("{start}{sign}{above}/{below}")'
+test = "pytest tests/test_polynomials.py tests/test_rings.py"
+
+[[mistake]]
+why = "a rounded number becomes an exact one"
+file = "crates/sorrel-py/src/numbers.rs"
+old = "    refuse_rounded(object)?;\n    Ok(None)"
+new = "    if refuse_rounded(object).is_err() {\n        return Ok(Some(Listed::keep(Element { ring: Arc::new(ZZ), value: Integer::ONE })));\n    }\n    Ok(None)"
+test = "pytest tests/test_rings.py tests/test_numbers.py"
+
+[[mistake]]
+why = "rows and columns of an array change places"
+file = "crates/sorrel-py/src/arrays.rs"
+old = "[rows, columns] => (rows, columns),"
+new = "[rows, columns] => (columns, rows),"
+test = "pytest tests/test_matrices.py"
+
+[[mistake]]
+why = "a long call keeps Python to itself"
+file = "crates/sorrel-py/src/work.rs"
+old = "let result = py.detach(|| work(&limits));"
+new = "let result = work(&limits);"
+test = "pytest tests/test_limits.py"
+
+[[mistake]]
+why = "nobody asks Python for signals"
+file = "crates/sorrel-py/src/work.rs"
+old = "const BETWEEN_LOOKS: Duration = Duration::from_millis(50);"
+new = "const BETWEEN_LOOKS: Duration = Duration::from_secs(500);"
+test = "pytest tests/test_limits.py"

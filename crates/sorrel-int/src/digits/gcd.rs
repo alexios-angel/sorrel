@@ -523,6 +523,31 @@ mod tests {
         check(&[], &[5, 7]);
     }
 
+    /// Two numbers with these two among the remainders of Euclid's algorithm.
+    fn steps_before(mut pair: [Vec<u64>; 2], random: &mut Random) -> [Vec<u64>; 2] {
+        for _ in 0..random.below(70) {
+            let [a, b] = pair;
+            let up = plus(times(&a, &[1 + random.word() % 3], &Limits::none()).unwrap(), &b);
+            pair = [up, a];
+        }
+        pair
+    }
+
+    /// At some point of Euclid's algorithm, one number is nearly a multiple of the other, and only the
+    /// lowest digits decide the quotient.
+    #[test]
+    fn close_quotients() {
+        let mut random = Random::new(3);
+        for i in 0..600 {
+            let small = random.digits(2 + i % 3, 0);
+            let multiple = times(&small, &[1 + random.word() % 5], &Limits::none()).unwrap();
+            let little = random.digits(1, 0);
+            let near = if i % 2 == 0 { plus(multiple, &little) } else { minus(multiple, &little) };
+            let [a, b] = steps_before([near, small], &mut random);
+            check(&a, &b);
+        }
+    }
+
     #[test]
     fn long_numbers() {
         let mut random = Random::new(2);

@@ -302,6 +302,18 @@ fn primes_that_divide_the_determinant() {
     assert_eq!(fractions.echelon(&a.map(|x| x.clone().into()), &none), Ok(expected));
 }
 
+/// In base p, the first digits of these solutions belong to a much smaller number.
+#[test]
+fn solutions_that_look_short_at_first() {
+    let (ring, none) = (Matrices::new(QQ), Limits::none());
+    let p = Integer::from((1u64 << 62) - 57);
+    for power in [2, 4, 6, 9] {
+        let x = [p.power(power) + 5, -p.power(power)].map(Fraction::from).to_vec();
+        let x = Matrix::new(2, 1, x).unwrap();
+        assert_eq!(ring.solve(&ring.identity(2).unwrap(), &x, &none), Ok(x));
+    }
+}
+
 #[test]
 fn wrong_shapes_and_missing_features_are_refused() {
     let (ring, none) = (Matrices::new(ZZ), Limits::none());

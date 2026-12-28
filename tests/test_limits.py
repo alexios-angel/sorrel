@@ -134,12 +134,15 @@ def test_other_threads_go_on():
             time.sleep(0.001)
 
     thread = threading.Thread(target=count)
+    matrix = square(ZZ, 400)
     thread.start()
+    before = counted[0]
     with pytest.raises(LimitReached):
-        square(ZZ, 400).det(seconds=0.3)
+        matrix.det(seconds=0.3)
+    during = counted[0] - before
     done.set()
     thread.join()
-    assert counted[0] > 50
+    assert during > 50
 
 
 def test_limits_that_make_no_sense():

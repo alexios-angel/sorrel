@@ -602,6 +602,21 @@ mod tests {
         assert_eq!(multiply_integers(long, long, &Limits::none(), none), Ok(false));
     }
 
+    /// For every size, only the largest numbers show whether there are enough primes. Eight of them are
+    /// enough for 190 bits.
+    #[test]
+    fn the_largest_integers_of_every_size() {
+        for bits in 1..=190 {
+            let mut digits = vec![u64::MAX; usize::div_ceil(bits, 64)];
+            digits[(bits - 1) / 64] >>= (64 - bits % 64) % 64;
+            let list = |is_negative, count| vec![Signed(is_negative, digits.clone()); count];
+            for is_negative in [false, true] {
+                check_integers::<Float>(&list(is_negative, 17), &list(false, 30), bits);
+                check_integers::<Whole>(&list(is_negative, 17), &list(false, 30), bits);
+            }
+        }
+    }
+
     #[test]
     fn memory_is_limited() {
         let a = vec![1; 1 << 14];

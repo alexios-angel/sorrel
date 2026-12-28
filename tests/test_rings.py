@@ -137,7 +137,8 @@ def test_the_way_from_one_ring_to_another():
         with pytest.raises(ValueError, match=r"place|integer|constant"):
             wrong()
     for wrong in [lambda: GF(7)(1) + GF(5)(1), lambda: GF(7)(1) + QQ(1, 2),
-                  lambda: Zmod(6)(1) * GF(7)(1)]:  # fmt: skip
+                  lambda: Zmod(6)(1) * GF(7)(1), lambda: GF(2)(1) + GF(9).gen(),
+                  lambda: GF(4).gen() * GF(3)(1)]:  # fmt: skip
         with pytest.raises(ValueError, match="no common ring"):
             wrong()
 
