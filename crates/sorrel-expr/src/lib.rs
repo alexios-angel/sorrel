@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod change;
+mod collect;
 mod expand;
 mod facts;
 mod fraction;
@@ -29,7 +30,9 @@ mod read;
 mod roots;
 mod substitute;
 mod sum;
+mod together;
 
+pub use collect::{Change, Collect};
 pub use expand::Hints;
 pub use facts::Facts;
 pub use functions::{absolute, binomial, call, factorial, fibonacci};

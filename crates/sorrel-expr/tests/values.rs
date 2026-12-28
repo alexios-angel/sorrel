@@ -2,7 +2,7 @@
 //! their value at one point, which is a rounded complex number.
 
 use sorrel_base::{Error, Limits, Random, Result};
-use sorrel_expr::{Constant, Expr, Facts, Kind};
+use sorrel_expr::{Collect, Constant, Expr, Facts, Kind};
 use sorrel_int::Fraction;
 
 /// A rounded complex number: real and imaginary part.
@@ -210,6 +210,26 @@ fn above_and_below_the_line_make_the_whole() -> Result<()> {
         let [above, below] = [above, below].map(|part| value(&part, &maker.symbols));
         let found = above.times(below.power(Complex(-1.0, 0.0)));
         assert!(found.is_near(wanted), "{e} is {found:?} and not {wanted:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn other_forms_have_the_right_value() -> Result<()> {
+    let mut maker = Maker::new(7);
+    let limits = Limits::none();
+    let parts: Vec<Expr> = maker.symbols.iter().map(|(symbol, _)| symbol.clone()).collect();
+    for (e, wanted) in maker.pairs(10_000) {
+        let forms = [
+            ("together", e.together(true, true, &limits)?),
+            ("together without a fraction", e.together(false, false, &limits)?),
+            ("collect", Collect::default().apply(&e, &parts, &limits)?),
+            ("collect with products", Collect::default().with_products(&e, &parts[..2], &limits)?),
+        ];
+        for (how, form) in forms {
+            let found = value(&form, &maker.symbols);
+            assert!(found.is_near(wanted), "{e} became {form} by {how}, which is {found:?}");
+        }
     }
     Ok(())
 }

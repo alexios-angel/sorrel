@@ -1,7 +1,7 @@
 //! Expressions look as they do in SymPy. The answers in these tables were computed with SymPy 1.14.
 
 use sorrel_base::{Limits, Result};
-use sorrel_expr::Expr;
+use sorrel_expr::{Collect, Expr};
 
 const FORMS: &[(&str, &str)] = &[
     ("x + x", "2*x"),
@@ -174,6 +174,56 @@ const REPLACED: &[(&str, &str, &str, &str)] = &[
     ("x**2*y", "x", "1/y", "1/y"),
 ];
 
+/// Each with the answer as it is, and with `deep`.
+const TOGETHER: &[(&str, &str, &str)] = &[
+    ("1/x + 1/y", "(x + y)/(x*y)", "(x + y)/(x*y)"),
+    ("1/(x*y) + 1/y**2", "(x + y)/(x*y**2)", "(x + y)/(x*y**2)"),
+    (
+        "1/(1 + 1/x) + 1/(1 + 1/y)",
+        "(x*(y + 1) + y*(x + 1))/((x + 1)*(y + 1))",
+        "(x*(y + 1) + y*(x + 1))/((x + 1)*(y + 1))",
+    ),
+    ("x/2 + 1", "(x + 2)/2", "(x + 2)/2"),
+    ("x/2 + y/3", "(3*x + 2*y)/6", "(3*x + 2*y)/6"),
+    ("2*x**2 + 4*x*y", "2*x*(x + 2*y)", "2*x*(x + 2*y)"),
+    ("exp(-x) + exp(-x)/x", "(x + 1)*exp(-x)/x", "(x + 1)*exp(-x)/x"),
+    ("exp(-2*x) + exp(-3*x)/x", "(x*exp(x) + 1)*exp(-3*x)/x", "(x*exp(x) + 1)*exp(-3*x)/x"),
+    ("sqrt(x) + 1/sqrt(x)", "(x + 1)/sqrt(x)", "(x + 1)/sqrt(x)"),
+    ("x**(3*a)/y + x**(2*a)", "x**(2*a)*(x**a + y)/y", "x**(2*a)*(x**a + y)/y"),
+    ("(1/x + 1)**2*z", "z*(x + 1)**2/x**2", "z*(x + 1)**2/x**2"),
+    ("-x - y", "-x - y", "-x - y"),
+    ("-x/2 - 1/y", "(-x*y - 2)/(2*y)", "(-x*y - 2)/(2*y)"),
+    ("f(1/x + 1/y)", "f(1/y + 1/x)", "f((x + y)/(x*y))"),
+    ("(6*x + 4)/(x + 1) + 2", "2*(4*x + 3)/(x + 1)", "2*(4*x + 3)/(x + 1)"),
+    ("1/(2*x + 2) + 1/(3*x + 3)", "5/(6*(x + 1))", "5/(6*(x + 1))"),
+    ("(x + 1)**2/y + (x + 1)/z", "(x + 1)*(y + z*(x + 1))/(y*z)", "(x + 1)*(y + z*(x + 1))/(y*z)"),
+    ("sqrt(2)*x + 1/sqrt(2)", "sqrt(2)*(2*x + 1)/2", "sqrt(2)*(2*x + 1)/2"),
+    ("2**x + 2**(x + 1)*y", "2**x + 2**(x + 1)*y", "2**x + 2**(x + 1)*y"),
+    ("7", "7", "7"),
+];
+
+/// What to collect, and whether only the same power counts. `None` leaves that open.
+const COLLECTED: &[(&str, &str, &str, &str)] = &[
+    ("a*x**2 + b*x**2 + a*x - b*x + c", "x", "False", "c + x**2*(a + b) + x*(a - b)"),
+    ("x**2 + y*x**2 + x*y + y + a*y", "x, y", "False", "x**2*(y + 1) + x*y + y*(a + 1)"),
+    ("a*x**c + b*x**c", "x", "False", "a*x**c + b*x**c"),
+    ("a*x**c + b*x**c", "x**c", "False", "x**c*(a + b)"),
+    ("a*x**(2*c) + b*x**(2*c)", "x**c", "False", "x**(2*c)*(a + b)"),
+    ("a*exp(2*x) + b*exp(2*x)", "exp(x)", "False", "(a + b)*exp(2*x)"),
+    ("a*x**7 + b*x**7", "x", "True", "a*x**7 + b*x**7"),
+    ("a*x**7 + b*x**7", "x**7", "True", "x**7*(a + b)"),
+    ("x*exp(x) + f(x)*y + f(x)*2 + 3*x", "x", "None", "x*exp(x) + 3*x + (y + 2)*f(x)"),
+    ("a*x*y + x*y + b*x + x", "x, y", "None", "x*y*(a + 1) + x*(b + 1)"),
+    ("(a*x + b*x)*z + 1/(a*x + b*x)", "x", "False", "x*z*(a + b) + 1/(x*(a + b))"),
+    ("a*f(x) + b*f(x)", "f(x)", "False", "(a + b)*f(x)"),
+    ("a*x*y + b*x*y + x", "x*y", "False", "x*y*(a + b) + x"),
+    ("a*x**2*y**2 + b*x**2*y**2", "x*y", "False", "x**2*y**2*(a + b)"),
+    ("a*(2*x)**c + b*x**c", "x**c", "False", "a*(2*x)**c + b*x**c"),
+    ("a*sqrt(x) + b*sqrt(x) + x*y + x*z", "sqrt(x)", "False", "sqrt(x)*(a + b) + x*(y + z)"),
+    ("a*x + b*x", "-x", "False", "x*(a + b)"),
+    ("a*x + 2*x", "y", "False", "a*x + 2*x"),
+];
+
 fn read(text: &str) -> Expr {
     Expr::read(text, &Limits::none()).unwrap_or_else(|error| panic!("{text}: {error}"))
 }
@@ -217,6 +267,33 @@ fn replaced() -> Result<()> {
     for (text, old, new, wanted) in REPLACED {
         let found = read(text).substitute(&read(old), &read(new), &Limits::none())?;
         assert_eq!(found.to_string(), *wanted, "for {old} = {new} in {text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn with_a_common_denominator() -> Result<()> {
+    for (text, wanted, wanted_deep) in TOGETHER {
+        let found = read(text).together(false, true, &Limits::none())?;
+        assert_eq!(found.to_string(), *wanted, "for {text}");
+        let found = read(text).together(true, true, &Limits::none())?;
+        assert_eq!(found.to_string(), *wanted_deep, "for {text}, also inside");
+    }
+    Ok(())
+}
+
+#[test]
+fn collected() -> Result<()> {
+    let limits = Limits::none();
+    for (text, parts, exact, wanted) in COLLECTED {
+        let parts: Vec<Expr> = parts.split(", ").map(read).collect();
+        let collect = Collect { exact: *exact == "True", change: None };
+        let found = if *exact == "None" {
+            collect.with_products(&read(text), &parts, &limits)?
+        } else {
+            collect.apply(&read(text), &parts, &limits)?
+        };
+        assert_eq!(found.to_string(), *wanted, "for {text}");
     }
     Ok(())
 }

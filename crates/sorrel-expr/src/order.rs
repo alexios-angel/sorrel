@@ -3,6 +3,7 @@
 //! The keys are those of `sort_key`, `class_key` and `as_ordered_terms` in SymPy's `core/basic.py`,
 //! `core/expr.py` and `core/numbers.py` (Copyright 2006-2023 SymPy Development Team, BSD licence).
 
+use crate::functions::KNOWN;
 use crate::node::{Constant, Expr, Kind};
 use sorrel_base::Result;
 use sorrel_int::{Fraction, Integer};
@@ -44,8 +45,7 @@ fn class_of(e: &Expr) -> (u8, u16, String) {
         Kind::Sum(_) => (3, 1, "Add".into()),
         Kind::Power(..) => (3, 2, "Pow".into()),
         Kind::Function(name, _) => {
-            let is_known = matches!(&**name, "Abs" | "binomial" | "factorial" | "fibonacci");
-            (4, if is_known { 10_000 } else { 0 }, name.to_string())
+            (4, if KNOWN.contains(&&**name) { 10_000 } else { 0 }, name.to_string())
         }
     }
 }

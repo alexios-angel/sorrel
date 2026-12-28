@@ -3,10 +3,13 @@
 //! What counts as a part of a sum, a product or a power follows `_eval_subs` in SymPy 1.14's `core/add.py`,
 //! `core/mul.py` and `core/power.py`. The functions are written anew in Rust, for factors that commute.
 
+use crate::change::fresh_symbol;
+use crate::facts::Facts;
 use crate::node::{Expr, Kind, Product};
 use crate::sum::Terms;
 use sorrel_base::{Limits, Result};
 use sorrel_int::{Fraction, Integer};
+use std::collections::HashMap;
 
 impl Expr {
     /// Replaces one expression by another, everywhere at once. Parts of sums, products and powers are found
@@ -40,6 +43,39 @@ impl Expr {
             Kind::Product(_) => self.map_terms(limits, &mut change),
             _ => self.map_parts(limits, &mut change),
         }
+    }
+
+    /// Several replacements, one after the other, or all at the same time. At the same time means that nothing
+    /// is replaced in what was put in.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::Expr;
+    /// let limits = Limits::none();
+    /// let [x, y] = ["x", "y"].map(Expr::symbol);
+    /// let (f, swap) = (x.over(&y)?, [(x.clone(), y.clone()), (y, x)]);
+    /// assert_eq!(f.substitute_all(&swap, false, &limits)?.to_string(), "1");
+    /// assert_eq!(f.substitute_all(&swap, true, &limits)?.to_string(), "y/x");
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn substitute_all(
+        &self,
+        pairs: &[(Expr, Expr)],
+        at_the_same_time: bool,
+        limits: &Limits,
+    ) -> Result<Expr> {
+        let place = |i: usize| fresh_symbol(i, Facts::default());
+        let mut result = self.clone();
+        for (i, (old, new)) in pairs.iter().enumerate() {
+            let new = if at_the_same_time { &place(i) } else { new };
+            result = result.substitute(old, new, limits)?;
+        }
+        if !at_the_same_time {
+            return Ok(result);
+        }
+        let places: HashMap<Expr, &Expr> =
+            pairs.iter().enumerate().map(|(i, (_, new))| (place(i), new)).collect();
+        result.replace_symbols(&|symbol| places.get(symbol).map(|new| (*new).clone()), limits)
     }
 
     /// `2*x + 2` with `2` replaced. The number in `x - 2` counts as well, with its sign.

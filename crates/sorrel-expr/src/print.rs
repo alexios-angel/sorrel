@@ -34,14 +34,17 @@ fn strength(e: &Expr) -> Strength {
         Kind::Sum(_) => Strength::Sum,
         Kind::Product(product) if product.number.is_negative() => Strength::Sum,
         Kind::Product(_) => Strength::Product,
-        Kind::Power(base, _) if matches!(base.kind(), Kind::Constant(Constant::E)) => {
-            Strength::Atom
-        }
+        Kind::Power(base, _) if is_e(base) => Strength::Atom,
         Kind::Power(..) => Strength::Power,
         Kind::Number(_) | Kind::Constant(_) | Kind::Symbol(_) | Kind::Function(..) => {
             Strength::Atom
         }
     }
+}
+
+/// A power of E is printed as the function `exp`, and is never below a fraction line.
+fn is_e(base: &Expr) -> bool {
+    matches!(base.kind(), Kind::Constant(Constant::E))
 }
 
 struct Printer {
@@ -131,7 +134,9 @@ impl Printer {
         for factor in self.order.factors(e)? {
             match factor.split_power() {
                 _ if factor.as_number().is_some() => {}
-                (base, Some(exponent)) if exponent.split_number().0.is_negative() => {
+                (base, Some(exponent))
+                    if !is_e(base) && exponent.split_number().0.is_negative() =>
+                {
                     let positive = exponent.negated()?;
                     below.push(Expr::unchecked_power(base, &positive)?);
                 }
@@ -168,7 +173,7 @@ impl Printer {
     }
 
     fn write_power(&mut self, base: &Expr, exponent: &Expr) -> Result<()> {
-        if matches!(base.kind(), Kind::Constant(Constant::E)) {
+        if is_e(base) {
             self.text.push_str("exp");
             return self.write_list(std::slice::from_ref(exponent));
         }

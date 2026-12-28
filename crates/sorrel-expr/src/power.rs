@@ -33,7 +33,10 @@ impl Expr {
         let simpler = match self.kind() {
             Kind::Number(base) => power_of_number(base, exponent, limits)?,
             Kind::Constant(Constant::I) => power_of_i(exponent)?,
-            Kind::Power(base, inner) => power_of_power(base, inner, exponent, limits)?,
+            Kind::Power(..) => {
+                let (base, inner) = self.base_and_exponent()?;
+                power_of_power(&base, &inner, exponent, limits)?
+            }
             Kind::Product(product) => power_of_product(product, exponent, limits)?,
             Kind::Sum(_) if exponent.is_integer_value(-1) => self.inverse_of_complex()?,
             _ => None,

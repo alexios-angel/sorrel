@@ -15,6 +15,7 @@ These are the files, and where their code comes from:
 Zorn is Copyright 2026 Alexios Angel, and it is under the Apache License, version 2.0, WITH
 LLVM-exception: https://github.com/alexios-angel/zorn
 
+  crates/sorrel-expr/src/collect.rs   SymPy, simplify/radsimp.py
   crates/sorrel-expr/src/expand.rs    SymPy, core/expr.py, core/mul.py, core/power.py
   crates/sorrel-expr/src/facts.rs     SymPy, core/assumptions.py
   crates/sorrel-expr/src/order.rs     SymPy, core/basic.py, core/expr.py, core/numbers.py
@@ -23,8 +24,10 @@ LLVM-exception: https://github.com/alexios-angel/zorn
   crates/sorrel-expr/src/product.rs   SymPy, core/mul.py
   crates/sorrel-expr/src/roots.rs     SymPy, core/numbers.py, core/mul.py
   crates/sorrel-expr/src/substitute.rs  SymPy, core/add.py, core/mul.py, core/power.py
+  crates/sorrel-expr/src/together.rs  SymPy, core/exprtools.py, polys/rationaltools.py
+  python/sorrel/symbols.py            SymPy, core/symbol.py
 
-These follow the rules of SymPy 1.14 and were written anew in Rust. SymPy is under this licence:
+These follow the rules of SymPy 1.14 and were written anew. SymPy is under this licence:
 
   Copyright (c) 2006-2023 SymPy Development Team
 

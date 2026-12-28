@@ -1,11 +1,17 @@
 //! Derivatives, and doing something with each part of an expression.
 
-use crate::functions::call;
+use crate::facts::Facts;
+use crate::functions::{KNOWN, call};
 use crate::node::{Constant, Expr, Kind, Product};
 use crate::sum::Terms;
 use sorrel_base::{Error, Limits, Result};
 use sorrel_int::Fraction;
 use std::collections::BTreeSet;
+
+/// A symbol that is nowhere else. No text and no user can write a name that starts like this.
+pub(crate) fn fresh_symbol(i: usize, facts: Facts) -> Expr {
+    Expr::symbol_with(&format!("\0{i}"), facts)
+}
 
 impl Expr {
     /// The same expression with every direct part replaced by something else.
@@ -86,6 +92,29 @@ impl Expr {
         }
     }
 
+    /// Whether there is a function in it that is known by its name only, as in `f(2)`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::Expr;
+    /// let [known, unknown] = ["factorial(1/2)", "f(1/2)"].map(|text| Expr::read(text, &Limits::none()));
+    /// assert!(!known?.has_unknown_function() && unknown?.has_unknown_function());
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn has_unknown_function(&self) -> bool {
+        match self.kind() {
+            Kind::Number(_) | Kind::Constant(_) | Kind::Symbol(_) => false,
+            Kind::Sum(sum) => sum.terms.iter().any(|(term, _)| term.has_unknown_function()),
+            Kind::Product(product) => product.factors.iter().any(Expr::has_unknown_function),
+            Kind::Power(base, exponent) => {
+                base.has_unknown_function() || exponent.has_unknown_function()
+            }
+            Kind::Function(name, arguments) => {
+                !KNOWN.contains(&&**name) || arguments.iter().any(Expr::has_unknown_function)
+            }
+        }
+    }
+
     /// Whether a part of this expression, or all of it, is that expression.
     ///
     /// ```
@@ -104,6 +133,36 @@ impl Expr {
                 Kind::Power(base, exponent) => base.contains(part) || exponent.contains(part),
                 Kind::Function(_, arguments) => arguments.iter().any(|x| x.contains(part)),
             }
+    }
+
+    /// The same, where `x + 1` is also a part of `x + y + 1`, and `x*y` one of `x*y*z`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::Expr;
+    /// let [f, part] = ["(x + y + 1)**2", "x + 1"].map(|text| Expr::read(text, &Limits::none()));
+    /// assert!(f?.has(&part?)?);
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn has(&self, part: &Expr) -> Result<bool> {
+        if self == part {
+            return Ok(true);
+        }
+        let own = self.parts()?;
+        let is_same_kind = match self.kind() {
+            Kind::Sum(_) => part.is_sum(),
+            Kind::Product(_) => matches!(part.kind(), Kind::Product(_)),
+            _ => false,
+        };
+        if is_same_kind && part.parts()?.iter().all(|part| own.contains(part)) {
+            return Ok(true);
+        }
+        for inner in &own {
+            if inner.has(part)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The derivative with respect to a symbol.
@@ -180,6 +239,39 @@ impl Expr {
             return Ok(meaning(self).unwrap_or_else(|| self.clone()));
         }
         self.map_parts(limits, &mut |part| part.replace_symbols(meaning, limits))
+    }
+
+    /// Replaces parts by other expressions, all at the same time. Only a whole part counts: `x*y` is one in
+    /// `x*y + z`, but not in `x*y*z`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::Expr;
+    /// let limits = Limits::none();
+    /// let [f, part] = ["x**2 + x**4", "x**2"].map(|text| Expr::read(text, &limits));
+    /// let (part, y) = (part?, Expr::symbol("y"));
+    /// let change = |e: &Expr| (*e == part).then(|| y.clone());
+    /// assert_eq!(f?.replace_parts(&change, &limits)?.to_string(), "x**4 + y");
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn replace_parts(
+        &self,
+        meaning: &dyn Fn(&Expr) -> Option<Expr>,
+        limits: &Limits,
+    ) -> Result<Expr> {
+        if let Some(other) = meaning(self) {
+            return Ok(other);
+        }
+        let mut change = |part: &Expr| part.replace_parts(meaning, limits);
+        match self.kind() {
+            // Here the number in a sum or in front of a product is a part as well.
+            Kind::Sum(_) | Kind::Product(_) => {
+                limits.check()?;
+                let parts = self.parts()?.iter().map(change).collect::<Result<Vec<_>>>()?;
+                if self.is_sum() { Expr::sum(&parts) } else { Expr::product(&parts, limits) }
+            }
+            _ => self.map_parts(limits, &mut change),
+        }
     }
 }
 

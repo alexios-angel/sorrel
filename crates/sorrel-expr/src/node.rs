@@ -8,7 +8,7 @@ use sorrel_base::{Error, Result};
 use sorrel_int::{Fraction, Integer};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Deeper expressions are refused. Each walk through one takes a piece of the stack for every level, and
 /// some systems give a program only one megabyte of it.
@@ -31,6 +31,9 @@ pub struct Expr(Arc<Node>);
 struct Node {
     hash: u64,
     depth: u32,
+    /// How many nodes there are with all parts, as soon as somebody has asked. A part that is there twice
+    /// counts twice.
+    size: OnceLock<u32>,
     kind: Kind,
 }
 
@@ -119,12 +122,12 @@ impl Expr {
             let what = format!("expressions that are nested more than {DEEPEST} levels deep");
             return Err(Error::unsupported(what));
         }
-        Ok(Expr(Arc::new(Node { hash: kind.hash(), depth, kind })))
+        Ok(Expr(Arc::new(Node { hash: kind.hash(), depth, size: OnceLock::new(), kind })))
     }
 
     /// The same for something without parts, which is never too deep.
     fn atom(kind: Kind) -> Expr {
-        Expr(Arc::new(Node { hash: kind.hash(), depth: 1, kind }))
+        Expr(Arc::new(Node { hash: kind.hash(), depth: 1, size: OnceLock::new(), kind }))
     }
 
     /// An integer or a fraction.
@@ -222,6 +225,45 @@ impl Expr {
         self.as_number().and_then(Fraction::to_integer).is_some_and(|number| *number == n)
     }
 
+    /// How many symbols, numbers and operations the expression is made of, up to 2^32.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::Expr;
+    /// assert_eq!(Expr::read("x**2 + y", &Limits::none())?.size(), 5);
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn size(&self) -> u32 {
+        *self.0.size.get_or_init(|| self.kind().size())
+    }
+
+    /// The direct parts: the terms of a sum, the factors of a product, the base and the exponent of a power,
+    /// or the arguments of a function. A number comes first.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_expr::Expr;
+    /// let parts = Expr::read("2*x**3", &Limits::none())?.parts()?;
+    /// assert_eq!(parts.iter().map(Expr::to_string).collect::<Vec<_>>(), ["2", "x**3"]);
+    /// # Ok::<(), sorrel_base::Error>(())
+    /// ```
+    pub fn parts(&self) -> Result<Vec<Expr>> {
+        match self.kind() {
+            Kind::Number(_) | Kind::Constant(_) | Kind::Symbol(_) => Ok(Vec::new()),
+            Kind::Sum(_) => {
+                let mut terms = self.ordered_terms()?;
+                let is_number = |term: &Expr| term.as_number().is_some();
+                if let Some(place) = terms.iter().position(is_number) {
+                    terms[..=place].rotate_right(1);
+                }
+                Ok(terms)
+            }
+            Kind::Product(_) => self.ordered_factors(),
+            Kind::Power(base, exponent) => Ok(vec![base.clone(), exponent.clone()]),
+            Kind::Function(_, arguments) => Ok(arguments.clone()),
+        }
+    }
+
     /// Base and exponent. Anything but a power has the exponent 1, which is `None` here.
     pub(crate) fn split_power(&self) -> (&Expr, Option<&Expr>) {
         match self.kind() {
@@ -261,6 +303,7 @@ impl Expr {
         change(sum);
         node.depth = node.depth.max(new.0.depth + 1);
         node.hash = node.kind.hash();
+        node.size.take();
         let what = "expressions that are nested too deep";
         Some(if node.depth > DEEPEST { Err(Error::unsupported(what)) } else { Ok(()) })
     }
@@ -275,6 +318,28 @@ impl Kind {
             Kind::Product(product) => deepest(&product.factors),
             Kind::Power(base, exponent) => base.0.depth.max(exponent.0.depth),
             Kind::Function(_, arguments) => deepest(arguments),
+        }
+    }
+
+    fn size(&self) -> u32 {
+        let add = |size: u32, part: &Expr| size.saturating_add(part.size());
+        let number = |number: &Fraction, neutral| u32::from(*number != neutral);
+        match self {
+            Kind::Number(_) | Kind::Constant(_) | Kind::Symbol(_) => 1,
+            Kind::Sum(sum) => {
+                let start = 1 + number(&sum.number, Fraction::ZERO);
+                sum.terms.iter().fold(start, |size, (term, factor)| {
+                    // A factor makes a product out of a single power.
+                    let is_product = matches!(term.kind(), Kind::Product(_));
+                    let more = number(factor, Fraction::ONE) * if is_product { 1 } else { 2 };
+                    add(size.saturating_add(more), term)
+                })
+            }
+            Kind::Product(product) => {
+                product.factors.iter().fold(1 + number(&product.number, Fraction::ONE), add)
+            }
+            Kind::Power(base, exponent) => add(add(1, base), exponent),
+            Kind::Function(_, arguments) => arguments.iter().fold(1, add),
         }
     }
 

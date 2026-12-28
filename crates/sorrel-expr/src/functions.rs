@@ -43,6 +43,9 @@ const LATER: [&str; 34] = [
     "O",
 ];
 
+/// Functions with a meaning that may stay as they are when their arguments aren't numbers.
+pub(crate) const KNOWN: [&str; 4] = ["Abs", "binomial", "factorial", "fibonacci"];
+
 /// The value of a function that is given by its name. A name that means nothing stays as it is, as in `f(x)`.
 ///
 /// ```
@@ -61,6 +64,14 @@ pub fn call(name: &str, arguments: &[Expr], limits: &Limits) -> Result<Expr> {
         ("Abs", [x]) => absolute(x, limits),
         ("factorial", [n]) => factorial(n, limits),
         ("binomial", [n, k]) => binomial(n, k, limits),
+        ("fibonacci", [n]) => match n.as_number().and_then(Fraction::to_integer) {
+            Some(n) => fibonacci(small(n)?, limits).map(Expr::integer),
+            None => Expr::function(name, vec![n.clone()]),
+        },
+        ("fibonacci", [n, x]) => match n.as_number().and_then(Fraction::to_integer) {
+            Some(n) if !n.is_negative() => fibonacci_polynomial(small(n)?, x, limits),
+            _ => Err(Error::unsupported(format!("the Fibonacci polynomial with the number {n}"))),
+        },
         ("Integer", [x]) if x.as_number().is_some_and(|x| x.to_integer().is_some()) => {
             Ok(x.clone())
         }
@@ -69,6 +80,12 @@ pub fn call(name: &str, arguments: &[Expr], limits: &Limits) -> Result<Expr> {
         _ if LATER.contains(&name) => Err(Error::unsupported(format!("the function {name}"))),
         _ => Expr::function(name, arguments.to_vec()),
     }
+}
+
+/// The number of a place in a sequence.
+fn small(n: &Integer) -> Result<i64> {
+    n.to_i64()
+        .ok_or_else(|| Error::unsupported(format!("the Fibonacci number with the number {n}")))
 }
 
 /// The absolute value. What is known about a sign is used, and the rest stays as it is.
@@ -235,4 +252,22 @@ pub fn fibonacci(n: i64, limits: &Limits) -> Result<Integer> {
         };
     }
     Ok(if n < 0 && n % 2 == 0 { -this } else { this })
+}
+
+/// The n-th Fibonacci polynomial, which is the Fibonacci number at 1: the sum of `binomial(n - 1 - k, k)`
+/// times `x**(n - 1 - 2*k)`.
+fn fibonacci_polynomial(n: i64, x: &Expr, limits: &Limits) -> Result<Expr> {
+    let (mut terms, mut coefficient) = (Vec::new(), Integer::ONE);
+    for k in 0..(n + 1) / 2 {
+        limits.check()?;
+        if k > 0 {
+            // From binomial(n - k, k - 1) to binomial(n - 1 - k, k).
+            let above = Integer::from(n + 1 - 2 * k) * Integer::from(n - 2 * k);
+            let below = Integer::from(n - k) * Integer::from(k);
+            coefficient = (coefficient * above).exact_quotient(&below);
+        }
+        let power = x.power(&Expr::integer(n - 1 - 2 * k), limits)?;
+        terms.push(power.with_number_inside(&Fraction::from(coefficient.clone()))?);
+    }
+    Expr::sum(&terms)
 }

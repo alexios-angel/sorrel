@@ -40,6 +40,9 @@ enum Token<'s> {
     Close,
     #[token(",")]
     Comma,
+    /// Signs that SymPy understands and Sorrel doesn't yet: logic, comparisons and remainders.
+    #[regex("&|\\||~|%|[<>]=?|[=!]=")]
+    Later(&'s str),
 }
 
 /// What a text says, before anything is made simpler.
@@ -170,7 +173,10 @@ impl Names<'_> {
     fn evaluate(&self, tree: &Tree<'_>) -> Result<Expr> {
         match tree {
             Tree::Whole(text) => Ok(Expr::integer(Integer::from_text(text, self.limits)?)),
-            Tree::Decimal(text) if self.decimals_are_exact => decimal(text).map(Expr::number),
+            // With digits that are repeated for ever, nothing was rounded.
+            Tree::Decimal(text) if self.decimals_are_exact || text.contains('[') => {
+                decimal(text).map(Expr::number)
+            }
             Tree::Decimal(text) => Err(Error::invalid(format!(
                 "{text} is a rounded number, and expressions are exact. Write {} instead",
                 Expr::number(decimal(text)?).to_code()?
@@ -231,6 +237,7 @@ impl Expr {
     /// use sorrel_expr::Expr;
     /// assert_eq!(Expr::read("(x + 1)*(x + 1)/2^3", &Limits::none())?.to_string(), "(x + 1)**2/8");
     /// assert!(Expr::read("x***2", &Limits::none()).is_err());
+    /// assert!(Expr::read("x < 2", &Limits::none()).is_err());
     /// # Ok::<(), sorrel_base::Error>(())
     /// ```
     pub fn read(text: &str, limits: &Limits) -> Result<Expr> {
@@ -255,6 +262,9 @@ impl Expr {
         };
         let tokens = Token::lexer(text).collect::<std::result::Result<Vec<_>, _>>();
         let tokens = tokens.map_err(|()| refuse())?;
+        if let Some(Token::Later(sign)) = tokens.iter().find(|x| matches!(x, Token::Later(_))) {
+            return Err(Error::unsupported(format!("the sign {sign} in a text")));
+        }
         if depth(&tokens) > DEEPEST {
             let what =
                 format!("text with more than {DEEPEST} brackets, signs or powers in each other");
