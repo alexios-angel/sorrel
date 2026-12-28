@@ -111,7 +111,6 @@ version = "0.1.0"
 dependencies = [
  "sorrel-base",
  "sorrel-int",
- "sorrel-ring",
  "sorrel-word",
 ]
 
@@ -121,6 +120,15 @@ version = "0.1.0"
 dependencies = [
  "sorrel-base",
  "sorrel-word",
+]
+
+[[package]]
+name = "sorrel-poly"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-int",
+ "sorrel-ring",
 ]
 
 [[package]]
