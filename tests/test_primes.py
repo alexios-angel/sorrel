@@ -1,5 +1,6 @@
 """Primes, the factors of integers, and the functions of number theory."""
 
+import itertools
 import math
 import random
 from fractions import Fraction
@@ -8,8 +9,8 @@ import pytest
 import sorrel
 from sorrel import ZZ
 
-# A prime of 157 digits, which no cheap proof reaches.
-LONG_PRIME = 2**521 - 1
+# A prime of 343 bits, which no cheap proof reaches: p - 1 is twice two primes of 171 and 172 bits.
+LONG_PRIME = 2 * (2**170 + 49) * (2**171 + 46229) + 1
 
 
 def small_primes(below):
@@ -67,6 +68,8 @@ def test_an_answer_that_is_only_probably_right_says_so():
     with pytest.raises(TypeError):
         bool(answer)
     assert sorrel.factorint(3 * LONG_PRIME, proof=False).value == {3: 1, LONG_PRIME: 1}
+    # 2^521 - 2 has enough small factors for a proof.
+    assert sorrel.isprime(2**521 - 1) is True
 
 
 def test_divisors_and_their_sums_against_the_definitions():
@@ -88,6 +91,13 @@ def test_square_roots_and_residues_against_a_search():
             roots = [r for r in range(n) if r * r % n == a]
             assert sorrel.sqrt_mod(a, n, all_roots=True) == roots
             assert sorrel.is_quad_residue(a, n) == (a in squares)
+
+
+def test_nth_roots_modulo_any_number_against_a_search():
+    for n, degree in itertools.product(range(1, 50), [3, 4, 6]):
+        for a in range(n):
+            roots = [r for r in range(n) if pow(r, degree, n) == a]
+            assert sorrel.nthroot_mod(a, degree, n, True) == roots, (a, degree, n)
 
 
 def test_orders_and_logarithms_modulo_a_prime():
@@ -118,6 +128,7 @@ def test_the_other_numbers_of_number_theory():
     assert sorrel.perfect_power(16) == (2, 4)
     assert sorrel.perfect_power(16, big=False) == (4, 2)
     assert sorrel.perfect_power(5) is False
+    assert sorrel.multiplicity(3, Fraction(1, 9)) == -2
     assert [sorrel.multiplicity(5, n) for n in [8, 5, 25, 125, 250]] == [0, 1, 2, 3, 3]
     assert sorrel.npartitions(25) == 1958
     assert (sorrel.primorial(4), sorrel.primorial(4, nth=False)) == (210, 6)
@@ -125,6 +136,10 @@ def test_the_other_numbers_of_number_theory():
     assert sorrel.integer_nthroot(26, 2) == (5, False)
 
 
-def test_names_that_sorrel_does_not_have_are_refused_by_name():
-    with pytest.raises(sorrel.Unsupported, match="sqrt"):
-        sorrel.sqrt  # noqa: B018
+def test_what_sorrel_lacks_is_refused_by_name():
+    with pytest.raises(sorrel.Unsupported, match="generator"):
+        sorrel.divisors(12, generator=True)
+    with pytest.raises(sorrel.Unsupported, match="Golomb"):
+        sorrel.egyptian_fraction(Fraction(3, 7), "Golomb")
+    with pytest.raises(TypeError, match="rounded number"):
+        sorrel.isprime(7.0)

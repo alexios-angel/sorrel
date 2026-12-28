@@ -111,7 +111,7 @@ def test_finite_fields_have_the_right_size():
             GF(wrong)
     assert GF(LARGE) == GF(LARGE, check=False)
     with pytest.raises(Unsupported, match="check=False"):
-        GF(2**521 - 1)
+        GF(2 * (2**170 + 49) * (2**171 + 46229) + 1)
     with pytest.raises(ValueError, match="not a prime"):
         GF(LARGE + 2, check=False)
 
