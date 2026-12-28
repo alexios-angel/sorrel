@@ -20,7 +20,7 @@ USES = {
     "sorrel-poly": "base int ring",
     "sorrel-finite": "base int ring poly",
     "sorrel-matrix": "base int ring poly finite",
-    "sorrel-py": "base",
+    "sorrel-py": "base int ring poly finite matrix",
     "sorrel-bench": "base word int ring poly finite matrix",
 }
 
@@ -104,6 +104,7 @@ def test_every_crate_forbids_unsafe_code():
 
 def test_prototypes_stay_among_themselves():
     package = ROOT / "python/sorrel"
-    others = [p for p in package.rglob("*.py*") if "prototype" not in p.relative_to(package).parts]
+    files = [*package.rglob("*.py"), *package.rglob("*.pyi")]
+    others = [p for p in files if "prototype" not in p.relative_to(package).parts]
     assert others
     assert not [p for p in others if re.search(r"\bprototype\b", p.read_text())]

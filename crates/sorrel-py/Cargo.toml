@@ -17,6 +17,11 @@ doctest = false
 [dependencies]
 pyo3.workspace = true
 sorrel-base.workspace = true
+sorrel-finite.workspace = true
+sorrel-int.workspace = true
+sorrel-matrix.workspace = true
+sorrel-poly.workspace = true
+sorrel-ring.workspace = true
 
 [lints]
 workspace = true

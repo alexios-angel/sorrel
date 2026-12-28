@@ -1,0 +1,514 @@
+//! What polynomials can do besides the operators.
+
+use crate::convert::{Convert, Numbers, common, convert, with_quotients};
+use crate::element::{Answer, PyElement, with_value, wrap};
+use crate::errors::Failure;
+use crate::numbers::write_integer;
+use crate::operators::{move_together, ring_of};
+use crate::ring::{element, elements};
+use crate::rings::{Element, Listed, Value, each_poly};
+use crate::work::{read_limits, run};
+use pyo3::exceptions::PyTypeError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyIterator, PyList, PyTuple};
+use sorrel_base::{Error, Limits, Result};
+use sorrel_finite::{ExtensionField, SmallField, is_irreducible};
+use sorrel_int::{Fraction, Integer};
+use sorrel_poly::{Poly, PolyRing};
+use sorrel_ring::{
+    EuclideanDomain, Integers, LongPrimeField, LongResiduesModN, PrimeField, Rationals,
+    ResiduesModN, Ring, ZZ, common_denominator,
+};
+use std::sync::Arc;
+
+/// What only some rings can do with polynomials. The versions here refuse by name.
+pub trait Divisors: Numbers {
+    fn gcd(
+        ring: &PolyRing<Self>,
+        _: &Poly<Self>,
+        _: &Poly<Self>,
+        _: &Limits,
+    ) -> Result<Poly<Self>> {
+        Err(refusal(ring, "common divisors"))
+    }
+    /// s, t and g with s*a + t*b = g.
+    fn gcdex(
+        ring: &PolyRing<Self>,
+        _: &Poly<Self>,
+        _: &Poly<Self>,
+        _: &Limits,
+    ) -> Result<[Poly<Self>; 3]> {
+        Err(refusal(ring, "the extended algorithm of Euclid"))
+    }
+    fn resultant(
+        ring: &PolyRing<Self>,
+        _: &Poly<Self>,
+        _: &Poly<Self>,
+        _: &Limits,
+    ) -> Result<Self::Element> {
+        Err(refusal(ring, "resultants"))
+    }
+    fn discriminant(ring: &PolyRing<Self>, _: &Poly<Self>, _: &Limits) -> Result<Self::Element> {
+        Err(refusal(ring, "discriminants"))
+    }
+    fn is_irreducible(ring: &PolyRing<Self>, _: &Poly<Self>, _: &Limits) -> Result<bool> {
+        Err(refusal(ring, "the test for factors"))
+    }
+    /// The content, and the polynomial divided by it.
+    fn primitive(ring: &PolyRing<Self>, _: &Poly<Self>) -> Result<(Self::Element, Poly<Self>)> {
+        Err(refusal(ring, "the content of a polynomial"))
+    }
+}
+
+fn refusal<R: Numbers>(ring: &PolyRing<R>, what: &str) -> Error {
+    Error::unsupported(format!("{what} in {}[{:?}]", ring.base().name(), ring.variable()))
+}
+
+impl Divisors for ResiduesModN {}
+impl Divisors for LongResiduesModN {}
+
+macro_rules! by_coefficients {
+    () => {
+        fn gcd(
+            ring: &PolyRing<Self>,
+            a: &Poly<Self>,
+            b: &Poly<Self>,
+            limits: &Limits,
+        ) -> Result<Poly<Self>> {
+            ring.gcd(a, b, limits)
+        }
+        fn resultant(
+            ring: &PolyRing<Self>,
+            a: &Poly<Self>,
+            b: &Poly<Self>,
+            limits: &Limits,
+        ) -> Result<Self::Element> {
+            ring.resultant(a, b, limits)
+        }
+        fn discriminant(
+            ring: &PolyRing<Self>,
+            f: &Poly<Self>,
+            limits: &Limits,
+        ) -> Result<Self::Element> {
+            ring.discriminant(f, limits)
+        }
+    };
+}
+
+macro_rules! by_euclid {
+    () => {
+        fn gcdex(
+            ring: &PolyRing<Self>,
+            a: &Poly<Self>,
+            b: &Poly<Self>,
+            limits: &Limits,
+        ) -> Result<[Poly<Self>; 3]> {
+            let [g, s, t] = ring.extended_gcd(a, b, limits)?;
+            Ok([s, t, g])
+        }
+    };
+}
+
+macro_rules! finite_fields {
+    ($($field:ty),*) => {$(
+        impl Divisors for $field {
+            by_coefficients!();
+            by_euclid!();
+            fn is_irreducible(
+                ring: &PolyRing<Self>,
+                f: &Poly<Self>,
+                limits: &Limits,
+            ) -> Result<bool> {
+                is_irreducible(ring, f, limits)
+            }
+        }
+    )*};
+}
+finite_fields!(
+    PrimeField,
+    LongPrimeField,
+    SmallField,
+    ExtensionField<PrimeField>,
+    ExtensionField<LongPrimeField>
+);
+
+impl Divisors for Integers {
+    by_coefficients!();
+    fn primitive(ring: &PolyRing<Self>, f: &Poly<Self>) -> Result<(Integer, Poly<Self>)> {
+        let (content, rest) = ring.primitive_part(f);
+        // The content is never negative, as in SymPy.
+        let is_negative = content.is_negative();
+        Ok(if is_negative { (-content, ring.negate(&rest)) } else { (content, rest) })
+    }
+}
+
+impl Divisors for Rationals {
+    by_coefficients!();
+    by_euclid!();
+    fn primitive(ring: &PolyRing<Self>, f: &Poly<Self>) -> Result<(Fraction, Poly<Self>)> {
+        let (whole, below) = common_denominator(f);
+        let whole_ring = PolyRing::new(ZZ, ring.variable());
+        let (content, rest) = Integers::primitive(&whole_ring, &whole)?;
+        Ok((Fraction::new(content, below)?, rest.into_iter().map(Fraction::from).collect()))
+    }
+}
+
+/// A polynomial in one variable.
+///
+/// >>> from sorrel import QQ
+/// >>> x = QQ["x"].gen()
+/// >>> f = x ** 2 - 1
+/// >>> f(3), f.gcd(x ** 2 + 2 * x + 1), divmod(f, x + 2)
+/// (8, x + 1, (x - 2, 3))
+#[pyclass(name = "Polynomial", module = "sorrel", extends = PyElement, frozen)]
+pub struct PyPolynomial;
+
+/// The value of an object of this class.
+fn value<'a>(own: &'a Bound<'_, PyPolynomial>) -> &'a Value {
+    &own.as_super().get().0
+}
+
+/// Runs code for the ring that a polynomial is from.
+macro_rules! with_poly {
+    ($value:expr, $f:ident => $body:expr) => {
+        // Only `wrap` makes objects of this class, and it looks at the value first.
+        each_poly!(Value, $value, $f => $body, unreachable!("a polynomial that isn't one"))
+    };
+}
+
+/// Both polynomials in one ring.
+fn both<'py>(own: &Bound<'py, PyPolynomial>, other: &Bound<'py, PyAny>) -> PyResult<[Value; 2]> {
+    let both = with_value(other, |other| move_together(value(own), other))?;
+    both.ok_or_else(|| PyTypeError::new_err(format!("{other} is not a polynomial")))
+}
+
+/// The coefficients of a polynomial that is known to be from this ring.
+fn same<'a, R: Listed>(_: &Element<R>, other: &'a Value) -> &'a R::Element {
+    // Both were moved to one ring before.
+    &R::find(other).unwrap_or_else(|| unreachable!("a polynomial from another ring")).value
+}
+
+fn constant<R: Listed>(ring: &R, value: R::Element) -> Value {
+    Listed::keep(Element { ring: Arc::new(ring.clone()), value })
+}
+
+#[pymethods]
+impl PyPolynomial {
+    /// The highest exponent, or -1 for the polynomial 0.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([5, 0, 1]).degree()
+    /// 2
+    fn degree(own: &Bound<'_, Self>) -> isize {
+        with_poly!(value(own), f => f.value.len() as isize - 1)
+    }
+
+    /// The coefficients as a list, the lowest first. The ring turns such a list into the polynomial.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([5, 0, 1]).coefficients()
+    /// [5, 0, 1]
+    fn coefficients<'py>(own: &Bound<'py, Self>) -> PyResult<Bound<'py, PyList>> {
+        with_poly!(value(own), f => {
+            let ring = Arc::new(f.ring.base().clone());
+            let wrapped = f.value.iter().map(|c| {
+                wrap(own.py(), Listed::keep(Element { ring: Arc::clone(&ring), value: c.clone() }))
+            });
+            PyList::new(own.py(), wrapped.collect::<PyResult<Vec<_>>>()?)
+        })
+    }
+
+    /// The coefficients as Python's `int`, the lowest first. A number modulo n gives the one from 0 up
+    /// to n.
+    ///
+    /// >>> from sorrel import GF
+    /// >>> GF(7)["x"]([5, 0, -1]).to_ints()
+    /// [5, 0, 6]
+    fn to_ints<'py>(own: &Bound<'py, Self>) -> PyResult<Bound<'py, PyList>> {
+        let py = own.py();
+        if let Value::IntegerPolys(f) = value(own) {
+            let numbers = f.value.iter().map(|c| write_integer(py, c));
+            return PyList::new(py, numbers.collect::<PyResult<Vec<_>>>()?);
+        }
+        with_poly!(value(own), f => {
+            let numbers = f.ring.numbers(&f.value).map_err(Failure)?;
+            let numbers = numbers.iter().map(|c| write_integer(py, &ZZ.accept(c).map_err(Failure)?));
+            PyList::new(py, numbers.collect::<PyResult<Vec<_>>>()?)
+        })
+    }
+
+    /// The leading coefficient, or 0 for the polynomial 0.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([5, 0, 3]).LC()
+    /// 3
+    #[pyo3(name = "LC")]
+    fn leading_coefficient<'py>(own: &Bound<'py, Self>) -> Answer<'py> {
+        with_poly!(value(own), f => {
+            let base = f.ring.base();
+            wrap(own.py(), constant(base, f.value.last().cloned().unwrap_or_else(|| base.zero())))
+        })
+    }
+
+    /// The derivative.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([5, 1, 3]).diff()
+    /// 6*x + 1
+    fn diff<'py>(own: &Bound<'py, Self>) -> Answer<'py> {
+        wrap(own.py(), with_poly!(value(own), f => f.with(f.ring.derivative(&f.value))))
+    }
+
+    /// The greatest common divisor. Over a field its leading coefficient is 1, over ZZ it is positive.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (4 * x**2 - 4).gcd(2 * x**2 + 4 * x + 2)
+    /// 2*x + 2
+    #[pyo3(signature = (other, **limits))]
+    fn gcd<'py>(
+        own: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
+        wrap(
+            py,
+            with_poly!(&a, a => {
+                let b = same(a, &b);
+                a.with(run(py, limits, |limits| Divisors::gcd(&*a.ring, &a.value, b, limits))?)
+            }),
+        )
+    }
+
+    /// The least common multiple.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> x = QQ["x"].gen()
+    /// >>> (x**2 - 1).lcm(x**2 + 2*x + 1)
+    /// x**3 + x**2 - x - 1
+    #[pyo3(signature = (other, **limits))]
+    fn lcm<'py>(
+        own: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
+        wrap(
+            py,
+            with_poly!(&a, a => {
+                let b = same(a, &b);
+                a.with(run(py, limits, |limits| least_multiple(&a.ring, &a.value, b, limits))?)
+            }),
+        )
+    }
+
+    /// Polynomials s, t and g with s*a + t*b = g, the greatest common divisor.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> x = QQ["x"].gen()
+    /// >>> (x**2 + 1).gcdex(x)
+    /// (1, -x, 1)
+    #[pyo3(signature = (other, **limits))]
+    fn gcdex<'py>(
+        own: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
+        let ring = with_quotients(&ring_of(&a)).map_err(Failure)?;
+        let [a, b] = [convert(&a, &ring).map_err(Failure)?, convert(&b, &ring).map_err(Failure)?];
+        let parts = with_poly!(&a, a => {
+            let b = same(a, &b);
+            run(py, limits, |limits| Divisors::gcdex(&*a.ring, &a.value, b, limits))?.map(|f| a.with(f))
+        });
+        PyTuple::new(
+            py,
+            parts.map(|part| wrap(py, part)).into_iter().collect::<PyResult<Vec<_>>>()?,
+        )
+    }
+
+    /// The resultant, which is 0 exactly when both polynomials have a common factor.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (x**2 - 1).resultant(x - 3)
+    /// 8
+    #[pyo3(signature = (other, **limits))]
+    fn resultant<'py>(
+        own: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, [a, b], limits) = (own.py(), both(own, other)?, read_limits(limits)?);
+        wrap(
+            py,
+            with_poly!(&a, a => {
+                let b = same(a, &b);
+                let value = run(py, limits, |limits| Divisors::resultant(&*a.ring, &a.value, b, limits))?;
+                constant(a.ring.base(), value)
+            }),
+        )
+    }
+
+    /// The discriminant, which is 0 exactly when a root is a multiple one.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([-1, -1, 1]).discriminant()
+    /// 5
+    #[pyo3(signature = (**limits))]
+    fn discriminant<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        wrap(
+            py,
+            with_poly!(value(own), f => {
+                let value = run(py, limits, |limits| Divisors::discriminant(&*f.ring, &f.value, limits))?;
+                constant(f.ring.base(), value)
+            }),
+        )
+    }
+
+    /// Whether this can't be written as a product of polynomials of lower degree, over a finite field.
+    ///
+    /// >>> from sorrel import GF
+    /// >>> x = GF(7)["x"].gen()
+    /// >>> (x**2 + 1).is_irreducible(), (x**2 - 1).is_irreducible()
+    /// (True, False)
+    #[pyo3(signature = (**limits))]
+    fn is_irreducible(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => {
+            run(py, limits, |limits| Divisors::is_irreducible(&*f.ring, &f.value, limits))
+        })
+    }
+
+    /// The polynomial divided by its leading coefficient.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([1, 2]).monic()
+    /// x + QQ(1, 2)
+    fn monic<'py>(own: &Bound<'py, Self>) -> Answer<'py> {
+        let ring = with_quotients(&ring_of(value(own))).map_err(Failure)?;
+        let moved = convert(value(own), &ring).map_err(Failure)?;
+        wrap(
+            own.py(),
+            with_poly!(&moved, f => {
+                let base = f.ring.base();
+                let unit = f.value.last().map_or_else(|| Ok(base.one()), |top| base.inverse(top));
+                f.with(f.ring.scaled(&f.value, &unit.map_err(Failure)?))
+            }),
+        )
+    }
+
+    /// The content and the primitive part: the largest number that divides all coefficients, and the
+    /// polynomial divided by it.
+    ///
+    /// >>> from sorrel import QQ, ZZ
+    /// >>> ZZ["x"]([-6, 4]).primitive(), QQ["x"]([QQ(4, 9), QQ(2, 3)]).primitive()
+    /// ((2, 2*x - 3), (QQ(2, 9), 3*x + 2))
+    fn primitive<'py>(own: &Bound<'py, Self>) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+        let py = own.py();
+        with_poly!(value(own), f => {
+            let (content, rest) = Divisors::primitive(&*f.ring, &f.value).map_err(Failure)?;
+            Ok((wrap(py, constant(f.ring.base(), content))?, wrap(py, f.with(rest))?))
+        })
+    }
+
+    /// The values at all points of a list. For many points this is faster than one after the other.
+    ///
+    /// >>> from sorrel import GF
+    /// >>> x = GF(7)["x"].gen()
+    /// >>> (x**2 + 1).values([0, 1, 2])
+    /// [GF(7)(1), GF(7)(2), GF(7)(5)]
+    #[pyo3(signature = (points, **limits))]
+    fn values<'py>(
+        own: &Bound<'py, Self>,
+        points: &Bound<'py, PyAny>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => {
+            let base = Arc::new(f.ring.base().clone());
+            let points = elements(&*base, points)?;
+            let values = run(py, limits, |limits| f.ring.values(&f.value, &points, limits))?;
+            let wrapped = values.into_iter().map(|value| {
+                wrap(py, Listed::keep(Element { ring: Arc::clone(&base), value }))
+            });
+            PyList::new(py, wrapped.collect::<PyResult<Vec<_>>>()?)
+        })
+    }
+
+    /// The value at a number. For another polynomial it is the composition of both.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> x = QQ["x"].gen()
+    /// >>> f = x**2 + 1
+    /// >>> f(QQ(1, 2)), f(x + 1)
+    /// (QQ(5, 4), x**2 + 2*x + 2)
+    #[pyo3(signature = (at, /, **limits))]
+    fn __call__<'py>(
+        own: &Bound<'py, Self>,
+        at: &Bound<'py, PyAny>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        let is_poly = |at: &Value| Ok(each_poly!(Value, at, _f => true, false));
+        if with_value(at, is_poly)? == Some(true) {
+            let [f, at] = both(own, at)?;
+            return wrap(
+                py,
+                with_poly!(&f, f => {
+                    let at = same(f, &at);
+                    f.with(run(py, limits, |limits| f.ring.compose(&f.value, at, limits))?)
+                }),
+            );
+        }
+        let f = with_value(at, |at| {
+            let ring = common(&ring_of(value(own)), &ring_of(at)).map_err(Failure)?;
+            Ok(convert(value(own), &ring).map_err(Failure)?)
+        })?;
+        let f = f.ok_or_else(|| PyTypeError::new_err(format!("{at} is not a number")))?;
+        wrap(
+            py,
+            with_poly!(&f, f => {
+                let at = element(f.ring.base(), at)?;
+                let value = run(py, limits, |limits| f.ring.values(&f.value, &[at], limits))?;
+                constant(f.ring.base(), value.into_iter().next().unwrap_or_else(|| f.ring.base().zero()))
+            }),
+        )
+    }
+
+    /// The coefficient of x**place, which is 0 above the degree.
+    fn __getitem__<'py>(own: &Bound<'py, Self>, place: usize) -> Answer<'py> {
+        with_poly!(value(own), f => {
+            let base = f.ring.base();
+            wrap(own.py(), constant(base, f.value.get(place).cloned().unwrap_or_else(|| base.zero())))
+        })
+    }
+    fn __iter__<'py>(own: &Bound<'py, Self>) -> PyResult<Bound<'py, PyIterator>> {
+        PyPolynomial::coefficients(own)?.try_iter()
+    }
+    /// How many coefficients there are, which is one more than the degree.
+    fn __len__(own: &Bound<'_, Self>) -> usize {
+        with_poly!(value(own), f => f.value.len())
+    }
+}
+
+/// `a * b / gcd(a, b)`.
+fn least_multiple<R: Divisors>(
+    ring: &PolyRing<R>,
+    a: &Poly<R>,
+    b: &Poly<R>,
+    limits: &Limits,
+) -> Result<Poly<R>> {
+    let divisor = R::gcd(ring, a, b, limits)?;
+    if divisor.is_empty() {
+        return Ok(divisor);
+    }
+    let multiple = ring.multiply(&ring.divide_exactly(a, &divisor, limits)?, b, limits)?;
+    // The same form as the greatest common divisor has.
+    R::gcd(ring, &multiple, &ring.zero(), limits)
+}

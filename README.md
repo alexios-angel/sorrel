@@ -4,7 +4,23 @@ A computer algebra system in pure Rust, with Python bindings. It is meant to tak
 PARI/GP and SageMath are used for. Sorrel is a herb like sage, and the word for a rust-red horse,
 because it is built to run.
 
-Nothing of that works yet: so far there are only the checks that everything else will have to pass.
+```pycon
+>>> from sorrel import GF, QQ, Matrix
+>>> x = QQ["x"].gen()
+>>> (x**2 - 1).gcd(x**3 - 1)
+x - 1
+>>> print(GF(7)(3) ** -1)
+5
+>>> print(Matrix(QQ, [[2, 1], [1, 3]]).inv())
+Matrix([[3/5, -1/5], [-1/5, 2/5]])
+>>> x ^ 2
+Traceback (most recent call last):
+TypeError: ^ is not a power in Python. Write a ** b instead
+>>> x + 0.5
+Traceback (most recent call last):
+TypeError: 0.5 is a rounded number, and Sorrel is exact. Write QQ(1, 2) instead
+
+```
 
 ## Work on it
 
