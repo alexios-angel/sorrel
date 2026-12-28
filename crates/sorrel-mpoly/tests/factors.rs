@@ -8,7 +8,7 @@ use sorrel_base::{Error, Limits, Random, Stop};
 use sorrel_int::{Fraction, Integer};
 use sorrel_mpoly::{Factorization, MPoly, MPolyRing, Order};
 use sorrel_ring::{Integers, QQ, Rationals, Ring, ZZ};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 type Poly = MPoly<Integer>;
 
@@ -264,6 +264,51 @@ fn three_sparse_factors() {
 
 /// Work that takes long or needs much memory stops when the limits say so, and a dense form that is too
 /// large is refused by name.
+/// The shifts up to a bound for which both polynomials have a common factor with the first variable.
+fn slow_shifts(ring: &MPolyRing<Integers>, f: &Poly, g: &Poly, bound: i64) -> BTreeSet<Integer> {
+    let has_common = |a: &Integer| {
+        let mut values: Vec<_> = (0..2).map(|i| ring.generator(i).unwrap()).collect();
+        values[0] = ring.add(&values[0], &ring.integer(a));
+        let shifted = ring.compose(g, ring, &values, &NONE).unwrap();
+        let common = ring.gcd(f, &shifted, &NONE).unwrap();
+        ring.degrees(&common).is_some_and(|degrees| degrees[0] > 0)
+    };
+    (0..=bound).map(Integer::from).filter(has_common).collect()
+}
+
+/// Two products whose factors are one polynomial shifted by up to 8, and another one.
+fn shifted_products(ring: &MPolyRing<Integers>, random: &mut Random) -> [Poly; 2] {
+    let part = piece(ring, random, &[2, 1]);
+    let mut product = [ring.integer(&2.into()), piece(ring, random, &[1, 1])];
+    let [x, y] = [0, 1].map(|i| ring.generator(i).unwrap());
+    for _ in 0..4 {
+        let shift = ring.integer(&Integer::from(random.below(9)));
+        let shifted = ring.compose(&part, ring, &[ring.add(&x, &shift), y.clone()], &NONE);
+        let side = &mut product[random.below(2)];
+        *side = ring.mul(side, &shifted.unwrap());
+    }
+    product
+}
+
+#[test]
+fn shifts_between_factors() {
+    let ring = MPolyRing::new(ZZ, names(2), Order::Lex).unwrap();
+    let mut random = Random::new(41);
+    let mut found = 0;
+    for _ in 0..40 {
+        let [f, g] = shifted_products(&ring, &mut random);
+        let shifts = ring.dispersions(&f, &g, 0, &NONE).unwrap();
+        if [&f, &g].iter().all(|f| ring.degrees(f).unwrap()[0] > 0) {
+            // Between factors that weren't made of one polynomial there is hardly ever a shift.
+            assert_eq!(shifts, slow_shifts(&ring, &f, &g, 30));
+            found += shifts.iter().filter(|a| !a.is_zero()).count();
+        }
+    }
+    assert!(found > 20, "{found}");
+    let zero = BTreeSet::from([Integer::ZERO]);
+    assert_eq!(ring.dispersions(&ring.one(), &ring.generator(0).unwrap(), 0, &NONE), Ok(zero));
+}
+
 #[test]
 fn limits() {
     let ring = MPolyRing::new(ZZ, names(3), Order::Lex).unwrap();

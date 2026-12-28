@@ -9,6 +9,8 @@ use sorrel_int::{Fraction, Integer};
 use sorrel_poly::PolyRing;
 use sorrel_ring::{Integers, Rationals, Ring, ZZ};
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::ops::Range;
 
 /// A polynomial as a unit times powers of polynomials, with their exponents.
 ///
@@ -362,49 +364,100 @@ fn sympy_order(
     a: &(MPoly<Integer>, usize),
     b: &(MPoly<Integer>, usize),
 ) -> Ordering {
-    let [rows_a, rows_b] = [&a.0, &b.0].map(|f| lex_rows(ring, f));
-    let degree = |rows: &[(Vec<u64>, Integer)]| rows.first().map_or(0, |(e, _)| e[0]);
-    let by_degree = degree(&rows_a).cmp(&degree(&rows_b));
-    by_degree.then(a.1.cmp(&b.1)).then_with(|| compare_lists(&rows_a, &rows_b, 0))
+    let degree = |f| ring.degrees(f).map_or(0, |degrees| degrees[0]);
+    let by_degree = degree(&a.0).cmp(&degree(&b.0));
+    let count = ring.variables().len();
+    by_degree.then(a.1.cmp(&b.1)).then_with(|| ring.compare_as_lists(&a.0, &b.0, count))
 }
 
 /// The terms of a polynomial in the order of `lex`, the highest one first.
-fn lex_rows(ring: &MPolyRing<Integers>, f: &MPoly<Integer>) -> Vec<(Vec<u64>, Integer)> {
-    let mut rows: Vec<_> = ring.terms(f).map(|(e, c)| (e, c.clone())).collect();
-    rows.sort_by(|(a, _), (b, _)| b.cmp(a));
-    rows
-}
+type Rows<'a, E> = [(Vec<u64>, &'a E)];
 
-/// Compares two polynomials in the variables from `v` on as Python compares SymPy's nested lists: the
-/// coefficients of the powers of variable `v` from the highest one down, one pair after the other, and
-/// then the lengths. The terms agree in all earlier variables.
-fn compare_lists(a: &[(Vec<u64>, Integer)], b: &[(Vec<u64>, Integer)], v: usize) -> Ordering {
-    let count = a.first().or(b.first()).map_or(0, |(e, _)| e.len());
-    let length = |rows: &[(Vec<u64>, Integer)]| rows.first().map_or(0, |(e, _)| e[v] + 1);
-    let (la, lb) = (length(a), length(b));
-    for i in 1..=la.min(lb) {
-        let (part_a, part_b) = (power(a, v, la - i), power(b, v, lb - i));
-        // In the last variable the coefficients are numbers, and a missing one is 0.
-        let order = if v + 1 == count {
-            number(part_a).cmp(&number(part_b))
-        } else {
-            compare_lists(part_a, part_b, v + 1)
+impl<R: Ring<Element: Ord>> MPolyRing<R> {
+    /// Compares two polynomials as Python compares the nested lists that SymPy keeps them in: the
+    /// coefficients of the powers of the first variable from the highest one down, one pair after the
+    /// other, and then the lengths. A coefficient is a list of the same kind in the next variables.
+    ///
+    /// Only the first `count` variables have lists. If there are more, the innermost coefficients are
+    /// polynomials in the others, and those are compared by their numbers of terms and then term by term.
+    ///
+    /// The names of the variables don't count, so the polynomials may be from two rings with equally many.
+    ///
+    /// ```
+    /// use sorrel_mpoly::{MPolyRing, Order};
+    /// use sorrel_ring::{Ring, ZZ};
+    /// use std::cmp::Ordering;
+    /// let ring = MPolyRing::new(ZZ, ["x", "y"], Order::Lex).unwrap();
+    /// let [x, y] = [0, 1].map(|i| ring.generator(i).unwrap());
+    /// // [[1], []] and [[1, 0]]: the lists [1] and [1, 0] differ in their lengths.
+    /// assert_eq!(ring.compare_as_lists(&x, &y, 2), Ordering::Less);
+    /// // [1, 0] and [y]: the highest coefficients are 1 = y^0 and y^1.
+    /// assert_eq!(ring.compare_as_lists(&x, &y, 1), Ordering::Less);
+    /// ```
+    pub fn compare_as_lists(
+        &self,
+        f: &MPoly<R::Element>,
+        g: &MPoly<R::Element>,
+        count: usize,
+    ) -> Ordering {
+        let rows = |f| {
+            let mut rows: Vec<_> = self.terms(f).collect();
+            rows.sort_by(|(a, _), (b, _)| b.cmp(a));
+            rows
         };
-        if order != Ordering::Equal {
-            return order;
-        }
+        let count = count.min(self.variables().len());
+        compare_lists(&rows(f), &rows(g), 0..count, &self.base().zero())
     }
-    la.cmp(&lb)
 }
 
-/// The terms whose exponent of variable `v` is `e`, which stand together.
-fn power(rows: &[(Vec<u64>, Integer)], v: usize, e: u64) -> &[(Vec<u64>, Integer)] {
-    let start = rows.iter().position(|(row, _)| row[v] == e).unwrap_or(rows.len());
-    let length = rows[start..].iter().take_while(|(row, _)| row[v] == e).count();
-    &rows[start..start + length]
+/// The length of the list for variable `v`, and what isn't zero in it, by the place counted from 1.
+fn list<'r, 'a, E>(rows: &'r Rows<'a, E>, v: usize) -> (u64, Vec<(u64, &'r Rows<'a, E>)>) {
+    let length = rows.first().map_or(0, |(e, _)| e[v] + 1);
+    let parts = rows.chunk_by(|(e, _), (f, _)| e[v] == f[v]);
+    (length, parts.map(|part| (length - part[0].0[v], part)).collect())
 }
 
-/// The coefficient of the only term, or 0.
-fn number(rows: &[(Vec<u64>, Integer)]) -> Integer {
-    rows.first().map_or(Integer::ZERO, |(_, c)| c.clone())
+/// Compares polynomials whose terms agree in all variables before `lists`. Those in `lists` have a list
+/// each, and the later ones belong to the coefficients.
+fn compare_lists<E: Ord + Clone>(
+    a: &Rows<'_, E>,
+    b: &Rows<'_, E>,
+    lists: Range<usize>,
+    zero: &E,
+) -> Ordering {
+    if lists.is_empty() {
+        return compare_coefficients(a, b, lists.end, zero);
+    }
+    let both = [a, b].map(|rows| list(rows, lists.start));
+    // Only places where at least one of the lists has something else than a zero can make a difference.
+    let mut places: BTreeMap<u64, [&Rows<'_, E>; 2]> = BTreeMap::new();
+    for (i, (_, parts)) in both.iter().enumerate() {
+        parts.iter().for_each(|(place, part)| places.entry(*place).or_default()[i] = part);
+    }
+    let lengths = both.map(|(length, _)| length);
+    let common = places.range(..=lengths[0].min(lengths[1]));
+    let mut orders =
+        common.map(|(_, [a, b])| compare_lists(a, b, lists.start + 1..lists.end, zero));
+    orders.find(|order| order.is_ne()).unwrap_or_else(|| lengths[0].cmp(&lengths[1]))
+}
+
+/// Compares coefficients: numbers if there are no more variables than `count`, and else polynomials in
+/// the others.
+fn compare_coefficients<E: Ord + Clone>(
+    a: &Rows<'_, E>,
+    b: &Rows<'_, E>,
+    count: usize,
+    zero: &E,
+) -> Ordering {
+    if a.first().or(b.first()).is_some_and(|(e, _)| e.len() > count) {
+        // The powers of the variables with lists have led to this place and don't belong to the coefficient.
+        let term = |(e, c): &(Vec<u64>, &E)| (e[count..].to_vec(), (*c).clone());
+        return a.len().cmp(&b.len()).then_with(|| a.iter().map(term).cmp(b.iter().map(term)));
+    }
+    match [a.first(), b.first()] {
+        [Some((_, a)), Some((_, b))] => a.cmp(b),
+        [Some((_, a)), None] => (*a).cmp(zero),
+        [None, Some((_, b))] => zero.cmp(b),
+        [None, None] => Ordering::Equal,
+    }
 }

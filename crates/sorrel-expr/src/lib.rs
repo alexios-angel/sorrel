@@ -15,9 +15,11 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod cancel;
 mod change;
 mod collect;
 mod expand;
+mod factor;
 mod facts;
 mod fraction;
 mod functions;
@@ -33,11 +35,13 @@ mod substitute;
 mod sum;
 mod together;
 
+pub use cancel::lowest_terms;
 pub use collect::{Change, Collect};
 pub use expand::Hints;
+pub use factor::{FactorList, Factoring};
 pub use facts::Facts;
 pub use functions::{absolute, binomial, call, factorial, fibonacci};
 pub use node::{Constant, Expr, Kind, Product, Sum, Symbol};
 pub use order::sorted;
-pub use polynomials::Polynomials;
+pub use polynomials::{Polynomials, variable_names};
 pub use read::Names;

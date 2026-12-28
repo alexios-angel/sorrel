@@ -627,8 +627,8 @@ test = "-p sorrel-factor --tests"
 [[mistake]]
 why = "the cofactors of a Hensel step are lifted towards 0 in place of 1"
 file = "crates/sorrel-factor/src/hensel.rs"
-old = "let error = excess(&ring, &[Integer::ONE], &sum, m);"
-new = "let error = excess(&ring, &[Integer::ZERO], &sum, m);"
+old = "let error = excess(ring, &[Integer::ONE], &sum, m);"
+new = "let error = excess(ring, &[Integer::ZERO], &sum, m);"
 test = "-p sorrel-factor --tests"
 
 [[mistake]]
@@ -834,3 +834,116 @@ file = "python/sorrel/_choice.py"
 old = '!= "x86-64"'
 new = '== "none"'
 test = "pytest tests/test_wheels.py"
+
+[[mistake]]
+why = "a base with its exponent is taken for the same one whether that is a whole number or not"
+file = "crates/sorrel-expr/src/factor.rs"
+old = 'let is_plain = exponent.as_number().is_some() || exponent.is_known("integer");'
+new = "let is_plain = true;"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "the factors of a power lose the exponent of that power"
+file = "crates/sorrel-expr/src/factor.rs"
+old = "let exponent = exponent.times(&Expr::integer(times as u64))?;"
+new = "let exponent = Expr::integer(times as u64);"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "the sign of a polynomial is lost when it is split into square-free parts"
+file = "crates/sorrel-expr/src/factor.rs"
+old = "let unit = if is_negative { -content } else { content };"
+new = "let unit = if is_negative { content.clone() } else { content };"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "only the upper half of a quotient is divided by the common factor"
+file = "crates/sorrel-expr/src/cancel.rs"
+old = "let [_, above, below] = self.ring().cofactors(above, below, limits)?;"
+new = '''let [_, above, _] = self.ring().cofactors(above, below, limits)?;
+        let below = below.clone();'''
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "roots that all terms have in common are dropped instead of put back"
+file = "crates/sorrel-expr/src/cancel.rs"
+old = "if !roots.is_integer_value(1) {"
+new = "if false {"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "the lower half of a quotient may stay below zero"
+file = "crates/sorrel-expr/src/cancel.rs"
+old = "if below.coefficients()[0].is_negative() {"
+new = "if false {"
+test = "-p sorrel-expr --test factors"
+
+[[mistake]]
+why = "a variable that has no place is put into the first one"
+file = "crates/sorrel-py/src/convert.rs"
+old = "own[place.ok_or_else(no_place)?] += e;"
+new = "own[place.or(Some(0)).ok_or_else(no_place)?] += e;"
+test = "pytest tests/test_formulas.py"
+
+[[mistake]]
+why = "a number modulo n stands for the one above 0, not for the nearest to 0"
+file = "crates/sorrel-py/src/poly.rs"
+old = "Plain::Residue(a, n) if &a + &a > n => (a - n).into(),"
+new = ""
+test = "pytest tests/test_formulas.py"
+
+[[mistake]]
+why = "coefficients with variables of their own are compared together with the powers in front of them"
+file = "crates/sorrel-mpoly/src/factor.rs"
+old = "let term = |(e, c): &(Vec<u64>, &E)| (e[count..].to_vec(), (*c).clone());"
+new = "let term = |(e, c): &(Vec<u64>, &E)| (e.to_vec(), (*c).clone());"
+test = "-p sorrel-mpoly --test parts"
+
+[[mistake]]
+why = "a polynomial over a finite field counts as irreducible when its factors all have one degree"
+file = "crates/sorrel-factor/src/finite.rs"
+old = "Ok(matches!(parts.as_slice(), [(degree, _)] if *degree + 1 == f.len()))"
+new = "Ok(parts.len() == 1)"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a product of two factors of the same degree counts as one factor"
+file = "crates/sorrel-factor/src/equal.rs"
+old = "if part.len() <= d + 1 {"
+new = "if part.len() <= 2 * d + 1 {"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the search for the factors of each degree stops one interval too early"
+file = "crates/sorrel-factor/src/distinct.rs"
+old = "let is_done = search.rest.divisor().len() <= 2 * (l * (j - 1) + 1);"
+new = "let is_done = search.rest.divisor().len() <= 2 * (l * j + 1);"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the powers for a composition modulo f start at h in place of 1"
+file = "crates/sorrel-factor/src/compose.rs"
+old = "let mut power = divisor.remainder(ring, &ring.one(), limits)?;"
+new = "let mut power = h.clone();"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the p-th root of a coefficient over GF(p^k) is taken to be the coefficient itself"
+file = "crates/sorrel-factor/src/square_free.rs"
+old = "let exponent = ring.base().size().exact_quotient(p);"
+new = "let exponent = Integer::ONE;"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "the unit of a factorisation over QQ forgets the common denominator"
+file = "crates/sorrel-factor/src/rationals.rs"
+old = "let unit = Fraction::new(factors.unit, denominator)?;"
+new = "let unit = Fraction::from(factors.unit);"
+test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a factorisation multiplies out without the exponents"
+file = "crates/sorrel-factor/src/factorization.rs"
+old = "let power = ring.power_within(factor, exponent, limits)?;"
+new = "let power = factor.clone();"
+test = "-p sorrel-factor --tests"

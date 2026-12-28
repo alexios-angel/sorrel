@@ -86,8 +86,8 @@ Sorrel rounds nothing. `QQ` stands for the fractions, and a fraction stays a fra
 </details>
 
 > [!NOTE]
-> Sorrel is young. There is no release yet, and names may still change. Number theory, power series and
-> real numbers with error bounds are being written, and so is `factor` for formulas.
+> Sorrel is young. There is no release yet, and names may still change. Number theory, power series, real
+> numbers with error bounds and SymPy's class `Poly` are being written.
 > [What works](#what-works-) says exactly what is there.
 
 ## New here? 🌱
@@ -124,10 +124,14 @@ Matrix([[1], [1]])
 Letters work too, as at school:
 
 ```pycon
->>> from sorrel import diff, expand, symbols
+>>> from sorrel import cancel, diff, expand, factor, symbols
 >>> a, b = symbols("a b")
 >>> expand((a + b) ** 3)
 a**3 + 3*a**2*b + 3*a*b**2 + b**3
+>>> factor(a**4 - b**4)  # and back into a product
+(a - b)*(a + b)*(a**2 + b**2)
+>>> cancel((a**2 - b**2) / (a**2 + a * b))  # lowest terms, as in 6/4 = 3/2
+(a - b)/a
 >>> diff(a**3 * b, a)  # the derivative: how fast it grows with a
 3*a**2*b
 
@@ -410,7 +414,7 @@ benchmark is enough, see [How fast?](#how-fast-)
 | Matrices mod p on a GPU | products, each one checked, and with them determinant, inverse, solving and the rest | primes of 2³⁰ and more; p = 2 stays on the processor | not compared |
 | The same over ZZ, QQ | the same; Hermite and Smith forms and lattice reduction only from Rust | eigenvalues | correct |
 | Calls from Python | `int`, `Fraction` and NumPy arrays go in and out; limits on time and memory; Ctrl-C | | correct |
-| Formulas | sums, products, powers and roots of symbols, `exp`; `expand`, `collect`, `together`, derivatives, substitution; reading and writing them as SymPy does | `factor`, matrices of formulas, `sin` and other functions, solving, integrals | level, against SymEngine |
+| Formulas | sums, products, powers and roots of symbols, `exp`; `expand`, `factor`, `cancel`, `collect`, `together`, derivatives, substitution; reading and writing them as SymPy does | `apart`, `Poly`, matrices of formulas, `sin` and other functions, solving, integrals | level, against SymEngine |
 
 ## Under the hood 🔬
 
@@ -496,7 +500,7 @@ A wrong answer is the worst thing that Sorrel could give you. So its answers are
   3.6.0, PARI 2.17.2 or both. None differed. Formulas are compared with SymPy.
 - **Against itself.** Each ring has to obey its laws on random elements. Quotients are multiplied back,
   and solutions are put into their equations.
-- **Against sloppy tests.** `tests/break.py` makes 118 mistakes in the code on purpose, one after the
+- **Against sloppy tests.** `tests/break.py` makes 134 mistakes in the code on purpose, one after the
   other, and fails unless a test notices each one.
 - **On other machines.** `./platforms` runs the tests on other processors and on Windows. One of them stores
   numbers the other way round.
@@ -550,6 +554,9 @@ as if on such a machine, with code for any x86-64 processor, one thread and 512 
 | Matrices mod p | 1.4 | 1.8 | 8 of 8 | 8 of 8 |
 | Matrices over ZZ, QQ | 2.3 | 2.0 | 5 of 6 | 5 of 6 |
 | Calls from Python | 2.9 | 2.9 | 10 of 12 | 10 of 12 |
+
+Factoring polynomials in one variable has eight benchmarks of its own. There, Sorrel takes between 0.03
+and 1.5 times as long as FLINT, and between 0.03 and 1.2 times on the small machine.
 
 The numbers say how many times as long Sorrel takes. You don't have to choose: the package for x86-64 has a
 build for each kind of processor, and `import sorrel` takes the fastest one that works. `sorrel.build()` says

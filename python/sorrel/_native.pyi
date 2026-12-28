@@ -33,9 +33,15 @@ __all__ = [
     "build",
     "call_function",
     "cyclotomic_poly",
+    "factor_lists",
+    "in_lowest_terms",
     "in_order",
     "pi",
+    "polynomial_expression",
+    "polynomial_ring",
     "read_expression",
+    "read_polynomials",
+    "with_places",
 ]
 
 _Number: TypeAlias = Element | Fraction | SupportsIndex
@@ -351,6 +357,15 @@ class Expr:
     def together(
         self, deep: bool = False, fraction: bool = True, **limits: Unpack[_Limits]
     ) -> Any: ...
+    def factor(
+        self,
+        *gens: Any,
+        deep: bool = False,
+        fraction: bool = True,
+        square_free: bool = False,
+        **limits: Unpack[_Limits],
+    ) -> Any: ...
+    def cancel(self, *gens: Any, **limits: Unpack[_Limits]) -> Any: ...
     def collect(
         self,
         syms: _Expression | Iterable[_Expression],
@@ -435,6 +450,29 @@ def read_expression(
 ) -> Any: ...
 def call_function(name: str, *arguments: _Expression, **limits: Unpack[_Limits]) -> Any: ...
 def in_order(exprs: Iterable[_Expression]) -> tuple[Any, ...]: ...
+
+_Factors: TypeAlias = tuple[Any, list[tuple[tuple[Any, ...], Any, Any]]]
+
+def read_polynomials(
+    exprs: Iterable[_Expression],
+    gens: tuple[Any, ...],
+    expand: bool = True,
+    **limits: Unpack[_Limits],
+) -> tuple[tuple[Any, ...], list[Any]]: ...
+def polynomial_expression(
+    f: Any, gens: tuple[Any, ...], given: int, **limits: Unpack[_Limits]
+) -> Any: ...
+def polynomial_ring(base: Ring, gens: tuple[Any, ...]) -> Ring: ...
+def with_places(f: Any, places: Iterable[int | None], ring: Ring) -> Any: ...
+def factor_lists(
+    expr: _Expression,
+    gens: tuple[Any, ...],
+    square_free: bool = False,
+    **limits: Unpack[_Limits],
+) -> tuple[_Factors, _Factors]: ...
+def in_lowest_terms(
+    above: _Expression, below: _Expression, gens: tuple[Any, ...], **limits: Unpack[_Limits]
+) -> tuple[Any, Any]: ...
 def cyclotomic_poly(n: _Number, x: str = "x", **limits: Unpack[_Limits]) -> Polynomial: ...
 def build() -> str: ...
 def best_build() -> str: ...

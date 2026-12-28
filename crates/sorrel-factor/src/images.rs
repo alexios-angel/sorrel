@@ -28,8 +28,9 @@ pub(crate) struct Images {
 }
 
 /// The factors of f modulo the best of a few primes, or nothing if f is shown to have no factors: for
-/// f without square factors, of degree 2 or more. The primes divide neither the highest coefficient
-/// nor the discriminant (Musser, "Multivariate polynomial factorization", 1975).
+/// f without square factors and without the root 0, of degree 2 or more. The primes divide neither
+/// the highest nor the lowest coefficient, nor the discriminant (Musser, "Multivariate polynomial
+/// factorization", 1975). As in FLINT, the factors modulo p then have units as lowest coefficients.
 pub(crate) fn images(f: &[Integer], limits: &Limits) -> Result<Option<Images>> {
     let degree = f.len() - 1;
     let (degrees, best) = try_primes(f, limits)?;
@@ -68,7 +69,7 @@ fn try_primes(f: &[Integer], limits: &Limits) -> Result<(Vec<bool>, Best)> {
 fn parts_modulo(field: &PrimeField, f: &[Integer], limits: &Limits) -> Result<Option<Parts>> {
     let ring = PolyRing::new(*field, "x");
     let image = ring.trim(f.iter().map(|c| field.integer(c)).collect());
-    if image.len() != f.len() {
+    if image.len() != f.len() || field.is_zero(&image[0]) {
         return Ok(None);
     }
     let image = ring.monic(&image);

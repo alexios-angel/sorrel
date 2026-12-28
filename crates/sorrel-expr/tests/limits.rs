@@ -1,7 +1,7 @@
 //! No input may make the library panic or run out of stack, and long work can be stopped.
 
 use sorrel_base::{Error, Limits, Result, Stop};
-use sorrel_expr::{Expr, Names};
+use sorrel_expr::{Expr, Factoring, Names};
 use std::thread;
 
 /// Runs something with one megabyte of stack. That is what a program gets on Windows.
@@ -87,6 +87,26 @@ fn a_long_expansion_can_be_stopped() -> Result<()> {
     let start = std::time::Instant::now();
     assert_eq!(f.expand(&limits), Err(Error::Stopped(Stop::Time)));
     assert!(start.elapsed().as_secs_f64() < 2.0);
+    Ok(())
+}
+
+#[test]
+fn long_factoring_can_be_stopped() -> Result<()> {
+    let read = |text: &str| Expr::read(text, &Limits::none());
+    let high_degree = read("(x**1000 + 2*x + 3)*(x**1001 + 3*x + 5)*(x**1002 + 7*x + 11)")?;
+    let high_degree = high_degree.expand(&Limits::none())?;
+    let many_terms = read("(a + b + c + d + e + f + g)**60 - 1")?;
+    let fraction = many_terms.over(&read("a**2 - b**2")?)?;
+    let is_stopped = |work: &dyn Fn(&Limits) -> Result<Expr>| -> Result<bool> {
+        let start = std::time::Instant::now();
+        let result = work(&Limits::none().with_seconds(0.2)?);
+        Ok(matches!(result, Err(Error::Stopped(_))) && start.elapsed().as_secs_f64() < 2.0)
+    };
+    let factoring = Factoring::default();
+    assert!(is_stopped(&|limits| factoring.apply(&high_degree, limits))?);
+    assert!(is_stopped(&|limits| factoring.apply(&many_terms, limits))?);
+    assert!(is_stopped(&|limits| factoring.apply_deep(&many_terms, limits))?);
+    assert!(is_stopped(&|limits| fraction.cancel(&[], limits))?);
     Ok(())
 }
 

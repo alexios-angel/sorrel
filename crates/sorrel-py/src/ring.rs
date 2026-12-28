@@ -1,6 +1,6 @@
 //! The class for rings, and the functions that make them.
 
-use crate::convert::{Convert, Kind, Numbers, convert, is_same, order_name};
+use crate::convert::{Convert, Kind, Numbers, convert, from_sparse, is_same, order_name};
 use crate::element::{Answer, PyElement, whole_argument, with_value, wrap};
 use crate::errors::Failure;
 use crate::gpu::PyGpu;
@@ -8,11 +8,11 @@ use crate::integer::read_text;
 use crate::numbers::{read_integer, write_integer};
 use crate::operators::{Operation, operate};
 use crate::rings::{AnyRing, Element, Listed, Value, Variables, each, each_poly, each_several};
-use crate::several::from_terms;
+use crate::several::{from_terms, read_terms};
 use crate::work::run;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyString, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::Integer;
@@ -29,8 +29,8 @@ use std::sync::Arc;
 /// >>> from sorrel import GF, QQ, ZZ
 /// >>> QQ(1, 2), GF(7)(QQ(1, 2)), ZZ("123")
 /// (QQ(1, 2), GF(7)(4), 123)
-/// >>> QQ["x"]([1, 2, 3])
-/// 3*x**2 + 2*x + 1
+/// >>> QQ["x"]([1, 2, 3]), QQ["x"]({100: 1, 0: 2})
+/// (3*x**2 + 2*x + 1, x**100 + 2)
 /// >>> QQ["x", "y"]({(2, 0): 1, (0, 1): 3})
 /// x**2 + 3*y
 #[pyclass(name = "Ring", module = "sorrel", frozen)]
@@ -53,7 +53,8 @@ pub fn elements<R: Convert>(ring: &R, list: &Bound<'_, PyAny>) -> PyResult<Vec<R
     }
 }
 
-/// An element from its coefficients, the lowest first, or from its terms if there are several variables.
+/// An element from its coefficients, the lowest first, or from its terms: from a dict, or if there are
+/// several variables.
 fn from_list(ring: &AnyRing, list: &Bound<'_, PyAny>) -> PyResult<Value> {
     let extension = match ring {
         AnyRing::SmallField(ring) => {
@@ -69,7 +70,12 @@ fn from_list(ring: &AnyRing, list: &Bound<'_, PyAny>) -> PyResult<Value> {
         return Ok(value);
     }
     each_poly!(AnyRing, ring, ring => {
-        let value = ring.trim(elements(ring.base(), list)?);
+        let value = if list.is_instance_of::<PyDict>() {
+            let terms = read_terms(ring.base(), 1, list)?.into_iter().map(|(e, c)| (e[0], c));
+            from_sparse(ring, terms.collect()).map_err(Failure)?
+        } else {
+            ring.trim(elements(ring.base(), list)?)
+        };
         Ok(Listed::keep(Element { ring: Arc::clone(ring), value }))
     }, each_several!(AnyRing, ring, ring => {
         let value = from_terms(&**ring, list)?;

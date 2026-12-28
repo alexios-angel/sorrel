@@ -32,7 +32,8 @@ pub(crate) fn with_whole_exponent(e: &Expr, limits: &Limits) -> Result<(Expr, In
     Ok((base.power(&rest, limits)?, number.numerator().clone()))
 }
 
-fn gcd_of_numbers(a: &Fraction, b: &Fraction) -> Result<Fraction> {
+/// The largest number of which both are whole multiples.
+pub(crate) fn gcd_of_numbers(a: &Fraction, b: &Fraction) -> Result<Fraction> {
     let below = a.denominator().lcm(b.denominator());
     Fraction::new(a.numerator().gcd(b.numerator()), below)
 }
