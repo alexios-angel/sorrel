@@ -17,7 +17,9 @@ P62 = 2**62 - 57
 P256 = 2**256 - 189
 # The largest prime below 2^30 for which x^250 - 2 and x^250 - 3 have no factors.
 P30_BINOMIAL = 1073741741
-# x^6 + ... has no factors mod P30. The other two are the usual ones for these fields.
+# The first one, x^6 + ..., was meant to have no factors mod P30, but it has three. So those two
+# benchmarks compute modulo a polynomial and not in a field. The work is the same, and a benchmark
+# never changes. The other two are the usual ones for these fields.
 MODULUS_P30_6 = [727395179, 223048987, 835197383, 668337571, 370078048, 610070726, 1]
 MODULUS_2_8 = [1, 0, 1, 1, 1, 0, 0, 0, 1]
 MODULUS_3_5 = [1, 2, 0, 0, 0, 1]

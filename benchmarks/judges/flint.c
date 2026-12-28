@@ -388,7 +388,8 @@ static void set_nmod_poly(nmod_poly_t f, const ulong *x, slong count)
 }
 
 /* The same steps for both kinds of fields in FLINT. The one with tables is faster and has to have
- * a small field. */
+ * a small field. Its fq_zech_get_nmod_poly leaves old coefficients above the new ones, so f has to
+ * be zero before. */
 #define FIELD(T) do {                                                           \
 	T##_ctx_t ctx;                                                          \
 	T##_struct *a = malloc(n * sizeof(T##_struct));                         \
@@ -411,6 +412,7 @@ static void set_nmod_poly(nmod_poly_t f, const ulong *x, slong count)
 	else                                                                    \
 		TIME(for (i = 0; i < n; i++) T##_inv(c + i, a + i, ctx));       \
 	for (i = 0; i < n; i++) {                                               \
+		nmod_poly_zero(f);                                              \
 		T##_get_nmod_poly(f, c + i, ctx);                               \
 		for (k = 0; k < d; k++)                                         \
 			put_ui(nmod_poly_get_coeff_ui(f, k));                   \
