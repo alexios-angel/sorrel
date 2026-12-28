@@ -5,13 +5,16 @@ use crate::run::Run;
 use sorrel_base::Limits;
 use sorrel_int::{Fraction, Integer};
 use sorrel_matrix::{Matrices, Matrix};
-use sorrel_ring::{PrimeField, QQ, ZZ};
+use sorrel_opencl::{Gpu, OnGpu};
+use sorrel_ring::{PrimeField, QQ, Ring, ZZ};
+use std::sync::Arc;
 
 const NONE: Limits = Limits::none();
 
 pub fn answer(question: &mut Question, run: &mut Run) -> bool {
     match question.operation.as_str() {
         "modmat_mul" | "modmat_det" | "modmat_inverse" | "modmat_solve" => modulo(question, run),
+        "modmat_mul_gpu" => return on_gpu(question, run),
         "intmat_mul" | "intmat_det" | "intmat_charpoly" => integers(question, run),
         "intmat_solve" | "ratmat_rref" => fractions(question, run),
         _ => return false,
@@ -47,6 +50,24 @@ fn modulo(question: &mut Question, run: &mut Run) {
         }
     }
     c.entries().iter().for_each(|&x| run.put_number(x));
+}
+
+/// Whether there is a GPU. Its program is compiled once, before the clock starts.
+fn on_gpu(question: &mut Question, run: &mut Run) -> bool {
+    let gpu = match Gpu::new() {
+        Ok(gpu) => Arc::new(gpu),
+        Err(error) => {
+            eprintln!("{error}");
+            return false;
+        }
+    };
+    let ring = OnGpu::new(PrimeField::new(question.words(0)[0]).unwrap(), gpu).unwrap();
+    let shape = shape(question, 1);
+    let (a, b) = (question.words(2), question.words(3));
+    let mut c = Vec::new();
+    run.time(|| c = ring.mul_matrices(shape, &a, &b, &NONE).unwrap());
+    c.iter().for_each(|&x| run.put_number(x));
+    true
 }
 
 fn integers(question: &mut Question, run: &mut Run) {

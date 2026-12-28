@@ -17,6 +17,7 @@ sorrel-int.workspace = true
 sorrel-lattice.workspace = true
 sorrel-matrix.workspace = true
 sorrel-mpoly.workspace = true
+sorrel-opencl.workspace = true
 sorrel-poly.workspace = true
 sorrel-ring.workspace = true
 sorrel-word.workspace = true

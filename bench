@@ -14,11 +14,13 @@ import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT / "benchmarks"), str(ROOT / "tools")]
 
 import container  # noqa: E402
+import inside  # noqa: E402
 import questions  # noqa: E402
 
 MEMORY = {"best": "3g", "small": "512m"}
@@ -53,7 +55,22 @@ def measure(
     }
     command = ["python3", "/benchmarks/inside.py", setting, f"--rounds={rounds}",
                f"--seconds={seconds}", *asked]  # fmt: skip
-    return container.ask(MEMORY[setting], folders, command)
+    for benchmark, result in zip(
+        chosen, container.ask(MEMORY[setting], folders, command), strict=True
+    ):
+        if benchmark.area == questions.GPU:
+            result["sorrel"] = ask_here(setting, benchmark, rounds, seconds)
+        yield result
+
+
+def ask_here(
+    setting: str, benchmark: questions.Benchmark, rounds: int, seconds: float
+) -> dict[str, object]:
+    """Ask Sorrel outside of the container, which has no GPU. The judge doesn't use one anyway."""
+    program = str(container.folder(setting) / "release/sorrel-bench")
+    command = [program, str(container.TARGET / "questions" / benchmark.name), str(seconds)]
+    answers = inside.take_turns({"sorrel": command}, rounds, timeout=300)
+    return cast(dict[str, object], answers["sorrel"])
 
 
 def agree(ours: str, theirs: str) -> bool:

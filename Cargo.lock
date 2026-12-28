@@ -307,6 +307,7 @@ dependencies = [
  "sorrel-lattice",
  "sorrel-matrix",
  "sorrel-mpoly",
+ "sorrel-opencl",
  "sorrel-poly",
  "sorrel-ring",
  "sorrel-word",
