@@ -243,6 +243,15 @@ this processor, and half to the one for any x86-64 processor.
 
 The last one makes two mistakes on purpose, and fails unless both are found.
 
+Where Sorrel has what [SymPy](https://sympy.org) has, it uses the same names. `./sympy` runs the examples
+from SymPy's documentation with nothing changed but the imports. Each one passes, or fails, or needs
+something that Sorrel refuses by its name.
+
+```sh
+./sympy
+./sympy "Number theory" --only factorint,isprime --long
+```
+
 ## Benchmarks
 
 `./bench` asks Sorrel and a judge the same questions, and compares times, memory and answers. The judges

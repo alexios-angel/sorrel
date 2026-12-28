@@ -3,6 +3,7 @@
 import doctest
 import inspect
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,10 @@ from sorrel import _native, prototype
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
+
+sys.path.append(str(ROOT / "comparison"))
+
+import examples  # noqa: E402
 
 
 def documented():
@@ -85,3 +90,26 @@ def test_there_is_no_prototype_left():
     package = Path(sorrel.__file__).parent / "prototype"
     assert [path.name for path in package.iterdir() if path.suffix == ".py"] == ["__init__.py"]
     assert not [name for name in vars(prototype) if not name.startswith("__")]
+
+
+def test_the_script_for_sympys_examples_sorts_them_well():
+    text = """
+    >>> from sympy.polys import QQ, Matrix
+    >>> QQ(1, 2), [Matrix([[1, 2], [3, 4]])]
+    (1/2, [Matrix([
+    [1, 2],
+    [3, 4]])])
+    >>> QQ(1, 2)
+    1/3
+    >>> QQ(1, 0)
+    Traceback (most recent call last):
+    ZeroDivisionError: division by zero
+    >>> unknown
+    1
+    >>> y = QQ["x", "y"].gen()
+    >>> y
+    y
+    """
+    test = doctest.DocTestParser().get_doctest(text, {}, "text", None, 0)
+    kinds = [outcome.kind for _, outcome in examples.outcomes(test)]
+    assert kinds == ["passes", "passes", "fails", "passes", "fails", "needs", "needs"]

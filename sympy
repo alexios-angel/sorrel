@@ -1,0 +1,109 @@
+#!/usr/bin/env -S uv run --with sympy==1.14.0 python
+"""Runs the examples from SymPy's documentation with Sorrel. Only the imports are changed.
+
+Each example passes, or needs something that Sorrel refuses by its name, or fails. There is an
+error if one fails.
+"""
+
+import argparse
+import doctest
+import importlib
+import inspect
+import sys
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+# This folder has a file called sympy, and Python must not look for the package here.
+sys.path[:] = [str(ROOT / "comparison"), *(p for p in sys.path if p and Path(p) != ROOT)]
+
+import examples  # noqa: E402
+
+NAMES = {
+    "Numbers, expressions": """symbols Symbol Integer Rational sympify expand factor collect cancel
+        together apart diff numer denom fraction N binomial factorial fibonacci""",
+    "Polynomials": """Poly gcd lcm gcdex half_gcdex invert div quo rem pdiv prem resultant
+        discriminant subresultants factor_list sqf sqf_list degree LC LM LT monic content primitive
+        compose decompose terms_gcd cyclotomic_poly interpolate count_roots nroots
+        rational_interpolate symmetrize""",
+    "Matrices": "Matrix eye zeros ones diag",
+    "Number theory": """isprime nextprime prevprime prime primepi primerange randprime primorial
+        factorint primefactors divisors divisor_count divisor_sigma totient reduced_totient mobius
+        jacobi_symbol legendre_symbol n_order primitive_root is_primitive_root sqrt_mod nthroot_mod
+        is_quad_residue quadratic_residues discrete_log mod_inverse igcd ilcm integer_nthroot
+        perfect_power multiplicity npartitions continued_fraction continued_fraction_periodic
+        continued_fraction_convergents egyptian_fraction crt solve_congruence""",
+}
+MODULES = ["sympy", "sympy.ntheory", "sympy.ntheory.continued_fraction", "sympy.ntheory.modular",
+           "sympy.ntheory.residue_ntheory", "sympy.functions.combinatorial.numbers"]  # fmt: skip
+# SymPy's matrices have several hundred methods. These are the usual ones.
+MATRIX_METHODS = """det inv rref rank nullspace columnspace rowspace charpoly solve
+    LUdecomposition T trace adjugate cofactor minor multiply row_join col_join hstack vstack
+    is_symmetric is_diagonal is_upper row_insert col_insert row_del col_del extract reshape
+    echelon_form LUsolve is_square transpose applyfunc cross dot norm"""
+
+
+def documented(area: str) -> Iterator[tuple[str, object]]:
+    """The functions of an area, and the methods of its classes, by name."""
+    modules = [importlib.import_module(name) for name in MODULES]
+    for name in NAMES[area].split():
+        thing = next(getattr(module, name) for module in modules if hasattr(module, name))
+        yield name, thing
+        if name == "Poly":
+            for method, member in inspect.getmembers(thing, callable):
+                if not method.startswith("_"):
+                    yield f"Poly.{method}", member
+        if name == "Matrix":
+            for method in MATRIX_METHODS.split():
+                if hasattr(thing, method):
+                    yield f"Matrix.{method}", getattr(thing, method)
+
+
+def run(area: str, only: str, is_long: bool) -> Counter[tuple[str, str]]:
+    """Run all examples of an area. Counts what became of them, by kind and reason."""
+    finder = doctest.DocTestFinder(recurse=False)
+    counts: Counter[tuple[str, str]] = Counter()
+    for name, thing in documented(area):
+        if only and name not in only.split(","):
+            continue
+        for test in finder.find(thing, name, globs={}):
+            for example, outcome in examples.outcomes(test):
+                counts[outcome] += 1
+                if outcome.kind == examples.FAILS or (is_long and outcome.kind != examples.PASSES):
+                    print(f"{outcome.kind}: {name}: {example.source.strip()}")
+                    print(
+                        f"    {outcome.reason}\n    expected {example.want.strip()!r}", flush=True
+                    )
+    return counts
+
+
+def report(counts: dict[str, Counter[tuple[str, str]]]) -> bool:
+    """Print the tables. Says whether nothing failed."""
+    kinds = (examples.PASSES, examples.NEEDS, examples.FAILS)
+    print("\n| Area | Examples | Pass | Need something | Fail |\n|---|---|---|---|---|")
+    every: Counter[tuple[str, str]] = sum(counts.values(), Counter())
+    for area, number in (counts | {"**All**": every}).items():
+        by_kind = [sum(n for (kind, _), n in number.items() if kind == k) for k in kinds]
+        print(f"| {area} | {number.total()} | {' | '.join(map(str, by_kind))} |")
+    print("\n| What the others need | Examples |\n|---|---|")
+    for (kind, reason), number in every.most_common():
+        if kind == examples.NEEDS:
+            print(f"| {reason} | {number} |")
+    return not any(kind == examples.FAILS for kind, _ in every)
+
+
+def main() -> int:
+    """Choose, run and report."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("areas", nargs="*", help=f"some of: {', '.join(NAMES)}; without, all")
+    parser.add_argument("--only", default="", help="functions, as in factorint,Poly.gcd")
+    parser.add_argument("--long", action="store_true", help="show what doesn't pass, one by one")
+    options = parser.parse_args()
+    areas = [area for area in NAMES if not options.areas or area in options.areas]
+    counts = {area: run(area, options.only, options.long) for area in areas}
+    return 0 if report(counts) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
