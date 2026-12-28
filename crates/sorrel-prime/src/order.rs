@@ -3,7 +3,9 @@
 use crate::arithmetic::{reduced_totient, totient};
 use crate::congruence::solve_congruences;
 use crate::factor::factor;
-use sorrel_base::{Error, Limits, Result};
+use crate::powers::multiplicity;
+use crate::roots::{join, multiples};
+use sorrel_base::{Error, Limits, Result, Room};
 use sorrel_int::Integer;
 use std::collections::HashMap;
 
@@ -265,27 +267,153 @@ fn small_steps(
     Ok((table, power.inverse_mod(n)?))
 }
 
-/// Every x with x^degree = a modulo a prime p, ascending.
+/// Every x with x^degree = a modulo n, ascending.
 ///
-/// When the degree is coprime to p - 1 there is one root, which is a power of a. Otherwise the
-/// roots come from the logarithm of a to a primitive root, which is only within reach when p - 1
-/// has no large prime factor.
+/// The roots modulo each power of a prime of n are put together by the Chinese remainder theorem.
+/// Modulo a prime p, when the degree is coprime to p - 1, there is one root, which is a power of a.
+/// Otherwise the roots come from the logarithm of a to a primitive root, which is only within reach
+/// when p - 1 has no large prime factor. They are lifted to the powers of p one exponent at a time:
+/// by Newton's step where the derivative is invertible, and else by trying the p numbers that
+/// leave the same remainder, which is refused for a large p.
 ///
 /// ```
 /// use sorrel_base::Limits;
 /// use sorrel_int::Integer;
-/// let a = Integer::from(11);
-/// let roots = sorrel_prime::nthroot_mod(&a, 4, &Integer::from(19), &Limits::none()).unwrap();
-/// let values: Vec<i64> = roots.iter().map(|r| r.to_i64().unwrap()).collect();
-/// assert_eq!(values, [8, 11]);
+/// let roots = |a: i64, n: i64| -> Vec<i64> {
+///     let found = sorrel_prime::nthroot_mod(&Integer::from(a), 4, &Integer::from(n), &Limits::none());
+///     found.unwrap().iter().map(|r| r.to_i64().unwrap()).collect()
+/// };
+/// assert_eq!(roots(11, 19), [8, 11]);
+/// assert_eq!(roots(16, 45), [2, 7, 11, 16, 29, 34, 38, 43]);
 /// ```
-pub fn nthroot_mod(a: &Integer, degree: u64, p: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
-    if !crate::is_prime(p, limits)? {
-        return Err(Error::unsupported(format!("n-th roots modulo {p}, which is no prime")));
+pub fn nthroot_mod(a: &Integer, degree: u64, n: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
+    let modulus = n.abs();
+    if modulus.is_zero() {
+        return Err(Error::invalid("roots modulo zero"));
     }
     if degree == 0 {
         return Err(Error::invalid("a root of degree zero"));
     }
+    let mut found = vec![Integer::ZERO];
+    let mut done = Integer::ONE;
+    for (prime, exponent) in factor(&modulus, limits)? {
+        let here = roots_mod_power(a, degree, (&prime, exponent), limits)?;
+        let power = prime.power(exponent);
+        found = join(&found, &done, &here, &power, limits)?;
+        done *= power;
+    }
+    found.sort_unstable();
+    Ok(found)
+}
+
+/// The roots modulo a power of a prime.
+///
+/// Where p^v divides `a` and no more, a root is p^(v / degree) times a root y of the rest, which
+/// needs the degree to divide v, and y is only fixed modulo p^(e - v). Zero has as roots the
+/// multiples of p^ceil(e / degree).
+fn roots_mod_power(
+    a: &Integer,
+    degree: u64,
+    (prime, exponent): (&Integer, u64),
+    limits: &Limits,
+) -> Result<Vec<Integer>> {
+    let power = prime.power(exponent);
+    let a = a.div_rem(&power)?.1;
+    if a.is_zero() {
+        return multiples(&prime.power(exponent.div_ceil(degree)), &power, limits);
+    }
+    let (times, rest) = multiplicity(prime, &a)?;
+    if !times.is_multiple_of(degree) {
+        return Ok(Vec::new());
+    }
+    let shift = prime.power(times / degree);
+    let step = prime.power(exponent - times + times / degree);
+    let mut found = Vec::new();
+    for root in unit_roots(&rest, degree, (prime, exponent - times), limits)? {
+        let first = &shift * root;
+        found.extend(multiples(&step, &power, limits)?.into_iter().map(|more| &first + more));
+    }
+    Ok(found)
+}
+
+/// The roots modulo p^e of a number that p does not divide, lifted from those modulo p one
+/// exponent at a time.
+fn unit_roots(
+    a: &Integer,
+    degree: u64,
+    (prime, exponent): (&Integer, u64),
+    limits: &Limits,
+) -> Result<Vec<Integer>> {
+    if exponent == 0 {
+        return Ok(vec![Integer::ZERO]);
+    }
+    let mut roots = roots_mod_prime(a, degree, prime, limits)?;
+    let mut power = prime.clone();
+    let mut rooms = Vec::new();
+    for _ in 1..exponent {
+        let next = &power * prime;
+        roots = lift_all(a, degree, &roots, (prime, &power, &next), &mut rooms, limits)?;
+        power = next;
+    }
+    Ok(roots)
+}
+
+/// The roots modulo p^(j+1) from all those modulo p^j. As they grow, their memory is asked for.
+fn lift_all(
+    a: &Integer,
+    degree: u64,
+    roots: &[Integer],
+    powers: (&Integer, &Integer, &Integer),
+    rooms: &mut Vec<Room>,
+    limits: &Limits,
+) -> Result<Vec<Integer>> {
+    let mut lifted: Vec<Integer> = Vec::new();
+    for root in roots {
+        limits.check()?;
+        lifted.extend(lift(a, degree, root, powers, limits)?);
+        // Every time the roots outgrow what was asked for, twice as much is asked for again.
+        if lifted.len() >= 1024 << rooms.len().min(40) {
+            rooms.push(limits.room(lifted.len().saturating_mul(32 + powers.2.bits() / 4))?);
+        }
+    }
+    Ok(lifted)
+}
+
+/// The roots modulo p^(j+1) that leave the remainder r modulo p^j, where r is a root.
+fn lift(
+    a: &Integer,
+    degree: u64,
+    r: &Integer,
+    (prime, power, next): (&Integer, &Integer, &Integer),
+    limits: &Limits,
+) -> Result<Vec<Integer>> {
+    let exponent = Integer::from(degree);
+    // The root is coprime to p, so the slope is as well when p does not divide the degree.
+    let slope = Integer::from(degree) * r.power_mod(&Integer::from(degree - 1), next, limits)?;
+    if !slope.div_rem(prime)?.1.is_zero() {
+        // The value of x^degree - a at r + t p^j is that at r plus t p^j times the slope, so one t
+        // makes it a multiple of p^(j+1).
+        let value = r.power_mod(&exponent, next, limits)? - a;
+        let step = value * slope.inverse_mod(next)?;
+        return Ok(vec![(r - step).div_rem(next)?.1]);
+    }
+    let Some(count) = prime.to_u64().filter(|&p| p < 1 << 20) else {
+        let what = format!("roots of degree {degree} modulo a power of {prime}, which divides it");
+        return Err(Error::unsupported(what));
+    };
+    let mut found = Vec::new();
+    let mut candidate = r.clone();
+    for _ in 0..count {
+        if (candidate.power_mod(&exponent, next, limits)? - a).div_rem(next)?.1.is_zero() {
+            found.push(candidate.clone());
+        }
+        candidate += power;
+    }
+    Ok(found)
+}
+
+/// Every root modulo a prime p, ascending.
+fn roots_mod_prime(a: &Integer, degree: u64, p: &Integer, limits: &Limits) -> Result<Vec<Integer>> {
     let a = a.div_rem(p)?.1;
     if a.is_zero() {
         return Ok(vec![Integer::ZERO]);
@@ -387,7 +515,8 @@ mod tests {
 
     #[test]
     fn roots_of_every_degree() {
-        for p in [7i64, 13, 19, 31, 101] {
+        // Primes, their powers, and composite moduli that are multiples of the degree.
+        for p in [1i64, 7, 8, 9, 12, 13, 19, 25, 27, 31, 32, 36, 45, 64, 72, 81, 101, 125, 128] {
             for degree in 1..8u64 {
                 check_roots(p, degree);
             }
@@ -397,7 +526,7 @@ mod tests {
     /// Every root of every number of one degree, against a search.
     fn check_roots(p: i64, degree: u64) {
         let none = Limits::none();
-        for a in 1..p {
+        for a in 0..p {
             let found = nthroot_mod(&Integer::from(a), degree, &Integer::from(p), &none);
             let wanted: Vec<i64> = (0..p).filter(|&x| power_mod(x, degree, p) == a % p).collect();
             let values: Vec<i64> =
@@ -419,7 +548,15 @@ mod tests {
             [Integer::ZERO]
         );
         assert!(nthroot_mod(&four, 0, &Integer::from(7), &none).is_err());
-        assert!(nthroot_mod(&four, 2, &Integer::from(8), &none).is_err());
+        let roots = nthroot_mod(&Integer::from(0), 3, &Integer::from(1), &none).unwrap();
+        assert_eq!(roots, [Integer::ZERO]);
+        assert!(nthroot_mod(&four, 2, &Integer::ZERO, &none).is_err());
+        // A large prime that divides the degree needs a search through all p lifts.
+        let p = Integer::from(1_000_000_007);
+        let degree = p.to_u64().unwrap();
+        let refusal = nthroot_mod(&Integer::ONE, degree, &(&p * &p), &none).unwrap_err();
+        assert!(refusal.to_string().contains("power of 1000000007"), "{refusal}");
+        assert!(nthroot_mod(&p, 2, &(&p * &p), &none).unwrap().is_empty());
     }
 
     #[test]

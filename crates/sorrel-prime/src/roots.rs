@@ -243,7 +243,7 @@ pub fn sqrt_mod(a: &Integer, n: &Integer, limits: &Limits) -> Result<Vec<Integer
 }
 
 /// Puts the roots of two coprime moduli together, which gives one root for each pair.
-fn join(
+pub(crate) fn join(
     found: &[Integer],
     done: &Integer,
     here: &[Integer],
