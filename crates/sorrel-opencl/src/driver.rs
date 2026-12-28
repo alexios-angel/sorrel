@@ -188,11 +188,27 @@ impl Gpu {
     }
 }
 
-/// Opens the library and finds its functions.
-fn open() -> Result<Functions> {
+/// Opens a library that the system knows by this name.
+#[cfg(not(windows))]
+fn library(name: &str) -> std::result::Result<Library, libloading::Error> {
     // SAFETY: this runs the code with which the library starts itself. It is the one that the system has
     // for this purpose, and every program that uses the GPU does the same.
-    let library = LIBRARIES.iter().find_map(|name| unsafe { Library::new(*name) }.ok());
+    unsafe { Library::new(name) }
+}
+
+/// Opens a library in the folder of the system. Windows would also look into the current folder, where
+/// anybody could have put a file with this name.
+#[cfg(windows)]
+fn library(name: &str) -> std::result::Result<Library, libloading::Error> {
+    use libloading::os::windows;
+    // SAFETY: as for the other systems.
+    unsafe { windows::Library::load_with_flags(name, windows::LOAD_LIBRARY_SEARCH_SYSTEM32) }
+        .map(Library::from)
+}
+
+/// Opens the library and finds its functions.
+fn open() -> Result<Functions> {
+    let library = LIBRARIES.iter().find_map(|name| library(name).ok());
     let missing = || Error::unsupported("a GPU, because this computer has no OpenCL driver");
     // Drivers start threads of their own and don't expect to be closed, so this one stays open. Opening
     // it again gives the same one.

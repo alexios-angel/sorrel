@@ -10,11 +10,12 @@ use std::sync::{Arc, OnceLock};
 const NONE: Limits = Limits::none();
 const P: u64 = 1_073_741_789;
 
-/// The GPU, if there is one. The tests share it, as threads of a program would.
+/// The GPU, if there is one. The tests share it, as threads of a program would. A test without one
+/// passes, and `./platforms` counts the lines that say so.
 fn gpu() -> Option<Arc<Gpu>> {
-    static GPU: OnceLock<Option<Arc<Gpu>>> = OnceLock::new();
-    let find = || Gpu::new().map(Arc::new).map_err(|error| eprintln!("skipped, {error}")).ok();
-    GPU.get_or_init(find).clone()
+    static GPU: OnceLock<Result<Arc<Gpu>, Error>> = OnceLock::new();
+    let gpu = GPU.get_or_init(|| Gpu::new().map(Arc::new));
+    gpu.clone().inspect_err(|error| println!("skipped, {error}")).ok()
 }
 
 fn on_gpu(p: u64) -> Option<OnGpu> {
