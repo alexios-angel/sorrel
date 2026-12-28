@@ -15,6 +15,7 @@ sorrel-word = { path = "crates/sorrel-word" }
 sorrel-int = { path = "crates/sorrel-int" }
 sorrel-ring = { path = "crates/sorrel-ring" }
 sorrel-poly = { path = "crates/sorrel-poly" }
+sorrel-finite = { path = "crates/sorrel-finite" }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 
 [workspace.lints.rust]

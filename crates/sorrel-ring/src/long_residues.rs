@@ -126,6 +126,9 @@ impl<K: Kind> Ring for LongResidues<K> {
     fn characteristic(&self) -> Integer {
         (*self.modulus).clone()
     }
+    fn size(&self) -> Integer {
+        self.characteristic()
+    }
     fn text(&self, a: &Integer) -> String {
         a.to_string()
     }

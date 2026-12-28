@@ -15,7 +15,7 @@ pub trait Kind: Copy + PartialEq + Debug + Send + Sync + 'static {}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Any;
 
-/// A modulus that is a prime number.
+/// A modulus that is a prime number or, among polynomials, one without factors.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Prime;
 
@@ -120,6 +120,9 @@ impl<K: Kind> Ring for Residues<K> {
     }
     fn characteristic(&self) -> Integer {
         Integer::from(self.modulus.value())
+    }
+    fn size(&self) -> Integer {
+        self.characteristic()
     }
     fn text(&self, a: &u64) -> String {
         a.to_string()

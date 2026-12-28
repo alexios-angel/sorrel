@@ -117,6 +117,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sorrel-finite"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-int",
+ "sorrel-poly",
+ "sorrel-ring",
+]
+
+[[package]]
 name = "sorrel-int"
 version = "0.1.0"
 dependencies = [

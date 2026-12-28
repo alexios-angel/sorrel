@@ -33,6 +33,8 @@ pub trait Ring: Clone + PartialEq + Debug + Send + Sync + 'static {
     fn divide(&self, a: &Self::Element, b: &Self::Element) -> Result<Self::Element>;
     /// The smallest number above zero that stands for 0, or 0 if there is none.
     fn characteristic(&self) -> Integer;
+    /// How many elements there are, or 0 if they never end.
+    fn size(&self) -> Integer;
     /// The element as text that Python can read.
     fn text(&self, a: &Self::Element) -> String;
 

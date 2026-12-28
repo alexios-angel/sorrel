@@ -62,6 +62,9 @@ impl Ring for Integers {
     fn characteristic(&self) -> Integer {
         Integer::ZERO
     }
+    fn size(&self) -> Integer {
+        Integer::ZERO
+    }
     fn text(&self, a: &Integer) -> String {
         a.to_string()
     }
@@ -133,6 +136,9 @@ impl Ring for Rationals {
         a.divide(b)
     }
     fn characteristic(&self) -> Integer {
+        Integer::ZERO
+    }
+    fn size(&self) -> Integer {
         Integer::ZERO
     }
     fn text(&self, a: &Fraction) -> String {

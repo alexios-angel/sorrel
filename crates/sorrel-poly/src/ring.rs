@@ -161,6 +161,10 @@ impl<R: Ring> Ring for PolyRing<R> {
     fn characteristic(&self) -> Integer {
         self.base.characteristic()
     }
+    fn size(&self) -> Integer {
+        // Only a ring in which 1 is 0 leaves nothing but the polynomial 0.
+        Integer::from(self.base.is_zero(&self.base.one()))
+    }
     fn text(&self, a: &Self::Element) -> String {
         let terms = a.iter().enumerate().rev().filter(|(_, c)| !self.base.is_zero(c));
         sum_text(terms.map(|(i, c)| (self.base.text(c), power_text(&self.variable, i))))
