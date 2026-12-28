@@ -10,6 +10,10 @@ These are the files, and where their code comes from:
 
   crates/sorrel-base/src/limits.rs    Zorn, crates/zorn-sat/src/budget.rs
   crates/sorrel-lattice/src/doubles.rs  FLINT 3.6.0, src/fmpz_lll/lll_d.c and lll_check_babai.c
+  crates/sorrel-lattice/src/hermite.rs  FLINT 3.6.0, src/fmpz_mat/hnf_classical.c, hnf_modular.c and
+                                        hnf_pernet_stein.c
+  crates/sorrel-lattice/src/smith.rs  FLINT 3.6.0, src/fmpz_mat/snf_transform.c, snf_diagonal.c and
+                                        snf_iter_bound.c
   crates/sorrel-py/src/work.rs        Zorn, crates/zorn-py/src/solver.rs
   tests/test_crates.py                Zorn, tests/test_crates.py
 
@@ -17,4 +21,5 @@ Zorn is Copyright 2026 Alexios Angel, and it is under the Apache License, versio
 LLVM-exception: https://github.com/alexios-angel/zorn
 
 FLINT is Copyright its authors; the lines of the files above name William Hart, Andy Novocin, Abhinav
-Baid and Fredrik Johansson. It is under the GNU LGPL, version 3 or later: https://flintlib.org
+Baid, Fredrik Johansson, Alex J. Best, Jean Kieffer and Edgar Costa. It is under the GNU LGPL,
+version 3 or later: https://flintlib.org
