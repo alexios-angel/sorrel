@@ -80,13 +80,15 @@ Sorrel rounds nothing. `QQ` stands for the fractions, and a fraction stays a fra
 | mod n, `Zmod(n)` | only the remainder counts, as on a clock. Five hours after 10 o'clock it is 3 |
 | finite field, `GF(q)` | a field with only q elements. Encryption, QR codes and error correction run on them |
 | symbolic | with letters in place of numbers |
+| factoring | taking something apart into a product: 15 = 3 · 5, and x² − 1 = (x − 1)(x + 1) |
+| lattice | a regular grid of points. Many questions about whole numbers come down to the shortest step in one |
 
 </details>
 
 > [!NOTE]
-> Sorrel is young. There is no release yet, and names may still change. Formulas with letters, such as
-> `(x + y)**2`, work in Rust and come to Python next. Factoring, lattices, several variables and real
-> numbers with error bounds are being written. [What works](#what-works-) says exactly what is there.
+> Sorrel is young. There is no release yet, and names may still change. Number theory, power series and
+> real numbers with error bounds are being written, and so is `factor` for formulas.
+> [What works](#what-works-) says exactly what is there.
 
 ## New here? 🌱
 
@@ -116,6 +118,18 @@ x - 1
 >>> table = Matrix(QQ, [[2, 1], [1, 3]])
 >>> print(table.solve([3, 4]))  # 2a + b = 3 and a + 3b = 4
 Matrix([[1], [1]])
+
+```
+
+Letters work too, as at school:
+
+```pycon
+>>> from sorrel import diff, expand, symbols
+>>> a, b = symbols("a b")
+>>> expand((a + b) ** 3)
+a**3 + 3*a**2*b + 3*a*b**2 + b**3
+>>> diff(a**3 * b, a)  # the derivative: how fast it grows with a
+3*a**2*b
 
 ```
 
@@ -212,6 +226,62 @@ last nine:
 
 One step along the row is a product with this small matrix. Squaring sixty times is enough for 10¹⁸ steps,
 and modulo 10⁹ no number ever gets longer than nine digits.
+
+</details>
+
+<details>
+<summary>🐚 <b>How can a sum with √5 in it always be a whole number?</b> The golden ratio</summary>
+
+Take the golden ratio (1 + √5) / 2 and its little sister (1 − √5) / 2. Raise both to the same power,
+subtract, and divide by √5. All the roots cancel, and what is left are Fibonacci's numbers again:
+
+```pycon
+>>> from sorrel import expand, sqrt
+>>> golden, sister = (1 + sqrt(5)) / 2, (1 - sqrt(5)) / 2
+>>> [expand((golden**n - sister**n) / sqrt(5)) for n in range(1, 11)]
+[1, 1, 2, 3, 5, 8, 13, 21, 34, 55]
+>>> expand((golden**100 - sister**100) / sqrt(5))
+354224848179261915075
+
+```
+
+With a `float`, the last one is wrong from the 15th digit on. Here √5 stays √5.
+
+</details>
+
+<details>
+<summary>🧩 <b>Which polynomial falls apart everywhere but at home?</b> Factoring</summary>
+
+Factoring is multiplying backwards: 15 is 3 · 5, and x⁴ + 4 is a product too. But x⁴ + 1 isn't, as long
+as you stay with whole numbers:
+
+```pycon
+>>> from sorrel import GF, ZZ
+>>> x = ZZ["x"].gen()
+>>> print((x**4 + 4).factor())
+(x**2 - 2*x + 2) * (x**2 + 2*x + 2)
+>>> print((x**4 + 1).factor())
+(x**4 + 1)
+
+```
+
+Now let only remainders count. Whichever prime number you divide by, it falls apart every time:
+
+```pycon
+>>> for p in (2, 3, 5, 7, 17):
+...     x = GF(p)["x"].gen()
+...     print(p, (x**4 + 1).factor())
+2 (x + 1)**4
+3 (x**2 + x + 2) * (x**2 + 2*x + 2)
+5 (x**2 + 2) * (x**2 + 3)
+7 (x**2 + 3*x + 1) * (x**2 + 4*x + 1)
+17 (x + 2) * (x + 8) * (x + 9) * (x + 15)
+
+```
+
+That is why factoring is hard. A program finds the small pieces modulo p first, and then has to find out
+which of them belong together. With more than eight pieces, Sorrel doesn't try every choice. It asks a
+lattice.
 
 </details>
 
@@ -333,28 +403,37 @@ benchmark is enough, see [How fast?](#how-fast-)
 | Fractions | arithmetic, rounding, to and from `Fraction` | | correct |
 | Integers mod n, GF(p) | arithmetic, inverses, powers | square roots, logarithms | correct |
 | GF(pᵏ) | arithmetic, standard and own moduli, lifting | maps between two such fields | correct |
-| Polynomials in one variable mod p | arithmetic, gcd, resultant, values, powers modulo f, irreducibility; interpolation only from Rust | factoring | correct |
-| The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition; interpolation only from Rust | factoring | correct |
+| Polynomials in one variable mod p | arithmetic, gcd, resultant, values, powers modulo f, factoring; interpolation only from Rust | | correct |
+| The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition, factoring; interpolation only from Rust | real and complex roots | correct |
 | Polynomials in several variables | arithmetic, exact division, division by a list, values, substitution, derivatives, integrals, symmetric reduction; gcd, resultant and discriminant over ZZ, QQ and finite fields; factoring over ZZ, QQ | gcd mod n, factoring over finite fields | correct |
 | Matrices mod p | product, determinant, inverse, solving, rank, echelon form, kernel, characteristic polynomial | eigenvalues | close |
-| The same over ZZ, QQ | the same | Hermite and Smith forms, lattice reduction | correct |
+| The same over ZZ, QQ | the same; Hermite and Smith forms and lattice reduction only from Rust | eigenvalues | correct |
 | Calls from Python | `int`, `Fraction` and NumPy arrays go in and out; limits on time and memory; Ctrl-C | | correct |
-| Formulas, only from Rust | sums, products, powers and roots of symbols; `expand`, derivatives, substitution; reading and writing them as SymPy does | Python, `factor`, `sin` and other functions, solving, integrals | not measured |
+| Formulas | sums, products, powers and roots of symbols, `exp`; `expand`, `collect`, `together`, derivatives, substitution; reading and writing them as SymPy does | `factor`, matrices of formulas, `sin` and other functions, solving, integrals | level, against SymEngine |
 
 ## Under the hood 🔬
 
-Sorrel is a row of small crates. Each one knows only those to its left, and `base`, which has the errors
+Sorrel is a row of small crates. Each one knows only those before it, and `base`, which has the errors
 and the limits:
 
 ```mermaid
-flowchart LR
-    word["<b>word</b><br>loops over<br>64-bit words"] --> int["<b>int</b><br>integers,<br>fractions"]
-    int --> ring["<b>ring</b><br>what a ring is,<br>ZZ, QQ, GF(p)"]
-    ring --> poly["<b>poly</b><br>polynomials"]
-    poly --> finite["<b>finite</b><br>GF(p^k)"]
-    finite --> matrix["<b>matrix</b><br>matrices"]
-    matrix --> py["<b>py</b><br>Python"]
-    int --> expr["<b>expr</b><br>formulas"]
+flowchart TB
+    subgraph one [" "]
+        direction LR
+        word["<b>word</b><br>loops over<br>64-bit words"] --> int["<b>int</b><br>integers,<br>fractions"]
+        int --> ring["<b>ring</b><br>what a ring is,<br>ZZ, QQ, GF(p)"]
+        ring --> poly["<b>poly</b><br>polynomials in<br>one variable"]
+        poly --> finite["<b>finite</b><br>GF(p^k)"]
+    end
+    subgraph two [" "]
+        direction LR
+        matrix["<b>matrix</b><br>matrices"] --> lattice["<b>lattice</b><br>LLL, Hermite,<br>Smith"]
+        lattice --> factor["<b>factor</b><br>factoring"]
+        factor --> mpoly["<b>mpoly</b><br>several<br>variables"]
+        mpoly --> expr["<b>expr</b><br>formulas"]
+        expr --> py["<b>py</b><br>Python"]
+    end
+    one --> two
 ```
 
 Four ideas carry the rest:
@@ -389,12 +468,16 @@ The size of the input decides between the methods of a row, and measurements say
 | products in several variables | exponents packed into words; a heap of products, or Kronecker's substitution when the terms are dense | Johnson 1974; Monagan and Pearce 2007; Kronecker 1882 |
 | gcd in several variables | images modulo primes and at points, interpolated sparsely or densely | Zippel 1979; Brown 1971 |
 | resultants in several variables | subresultants with exact divisions | Ducos 2000 |
+| factoring over finite fields | by degree, then by random traces | Kaltofen and Shoup 1998; Cantor and Zassenhaus 1981 |
+| factoring over ZZ, QQ | factors modulo p are lifted, then put together by trial, or by a lattice if there are many | Zassenhaus 1969; van Hoeij 2002 |
 | factoring in several variables | leading coefficients found in advance, then Hensel lifting | Wang 1978 |
 | values and interpolation | a tree of products | Fiduccia 1972 |
 | GF(pᵏ) | tables of logarithms while the field is small; Kronecker's substitution above that | Huber 1990; von zur Gathen and Gerhard 2013 |
 | products of matrices | tiles that fit into the caches; modulo 2, the four Russians | Goto and van de Geijn 2008; Arlazarov and others 1970 |
 | elimination mod p | by halves of the columns, so that products do the work | Jeannerod, Pernet and Storjohann 2013 |
 | linear equations over ZZ, QQ | digits in base p, then fractions from them | Dixon 1982; Wang 1981 |
+| lattice reduction | LLL in `f64`, and a proof for each result | Lenstra, Lenstra and Lovász 1982; Nguyen and Stehlé 2009; Villard 2007 |
+| Hermite and Smith forms | modulo a determinant, which is made short first | Domich, Kannan and Trotter 1987; Pernet and Stein 2010; Iliopoulos 1989 |
 | determinants over ZZ | a large factor from random equations, the rest modulo primes | Abbott, Bronstein and Mulders 1999 |
 | matrices over any other ring | elimination with exact divisions, or no divisions at all | Bareiss 1968; Berkowitz 1984 |
 
@@ -410,8 +493,8 @@ A wrong answer is the worst thing that Sorrel could give you. So its answers are
   3.6.0, PARI 2.17.2 or both. None differed. Formulas are compared with SymPy.
 - **Against itself.** Each ring has to obey its laws on random elements. Quotients are multiplied back,
   and solutions are put into their equations.
-- **Against sloppy tests.** `tests/break.py` makes 65 mistakes in the code on purpose, one after the other.
-  A test noticed every one.
+- **Against sloppy tests.** `tests/break.py` makes 100 mistakes in the code on purpose, one after the
+  other, and fails unless a test notices each one.
 - **Against surprises.** There is no `unsafe` code. Input that makes no sense is an error and never a
   crash. Sorrel can't prove yet that a number above 2⁶⁴ is prime, so `GF(p)` refuses such a p until you
   vouch for it with `check=False`.
@@ -444,9 +527,9 @@ something that Sorrel refuses by its name.
 </p>
 
 FLINT has been tuned for almost twenty years, so *as fast as FLINT* is a high bar. Sorrel takes at most
-twice as long in 60 of 84 benchmarks, without any unsafe code. It isn't there yet for decimal text and for
-polynomials with fractions. Two dots flatter it: FLINT has no special code for matrices modulo 2, and its
-Python package doesn't know NumPy.
+twice as long in 60 of the 84 benchmarks for numbers, polynomials in one variable and matrices, without any
+unsafe code. It isn't there yet for decimal text and for polynomials with fractions. Two dots flatter it:
+FLINT has no special code for matrices modulo 2, and its Python package doesn't know NumPy.
 
 Many cheap and old processors have no fast vector instructions. So each benchmark runs a second time
 as if on such a machine, with code for any x86-64 processor, one thread and 512 MB of memory:
