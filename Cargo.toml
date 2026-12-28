@@ -42,3 +42,10 @@ debug = "line-tables-only"
 debug = "line-tables-only"
 lto = "fat"
 codegen-units = 1
+
+# For `./compare --quick`: a release without the steps that take longest to build.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

@@ -6,8 +6,8 @@
 
 Half of the questions go to the build for this processor, and half to the one for any x86-64
 processor. A difference is made small first, so that it can become a test. The same seed asks the
-same questions again. With --planted, two answers are wrong on purpose, and it fails unless it finds
-both.
+same questions again. With --quick it takes less time to build and more to answer. With --planted,
+two answers are wrong on purpose, and it fails unless it finds both.
 """
 
 import argparse
@@ -77,6 +77,7 @@ def main() -> None:
     parser.add_argument("--seed", default="1")
     parser.add_argument("--jobs", type=int, default=6, help="how many processes")
     parser.add_argument("--no-build", action="store_true", help="use what is built already")
+    parser.add_argument("--quick", action="store_true", help="build with fewer optimisations")
     parser.add_argument("--planted", action="store_true", help="see that mistakes are noticed")
     options = parser.parse_args()
     areas = ["Integers", "Matrices"] if options.planted else options.areas or AREAS
@@ -86,7 +87,7 @@ def main() -> None:
     counts: Counter[tuple] = Counter()
     for setting in container.MARCH:
         if not options.no_build:
-            container.build_package(setting)
+            container.build_package(setting, "quick" if options.quick else "release")
         counts += ask(setting, areas, each, options)
     wrong = report(areas, counts)
     if not all(wrong) if options.planted else any(wrong):
