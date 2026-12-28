@@ -44,6 +44,7 @@ GNU LGPL, version 3 or later: https://flintlib.org
   crates/sorrel-expr/src/roots.rs     SymPy, core/numbers.py, core/mul.py
   crates/sorrel-expr/src/substitute.rs  SymPy, core/add.py, core/mul.py, core/power.py
   crates/sorrel-expr/src/together.rs  SymPy, core/exprtools.py, polys/rationaltools.py
+  crates/sorrel-factor/src/real_roots.rs  SymPy, polys/rootisolation.py
   python/sorrel/symbols.py            SymPy, core/symbol.py
 
 These follow the rules of SymPy 1.14 and were written anew. SymPy is under this licence:

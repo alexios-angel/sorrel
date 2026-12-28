@@ -500,7 +500,7 @@ A wrong answer is the worst thing that Sorrel could give you. So its answers are
   3.6.0, PARI 2.17.2 or both. None differed. Formulas are compared with SymPy.
 - **Against itself.** Each ring has to obey its laws on random elements. Quotients are multiplied back,
   and solutions are put into their equations.
-- **Against sloppy tests.** `tests/break.py` makes 136 mistakes in the code on purpose, one after the
+- **Against sloppy tests.** `tests/break.py` makes 149 mistakes in the code on purpose, one after the
   other, and fails unless a test notices each one.
 - **Against surprises.** There is no `unsafe` code. Input that makes no sense is an error and never a
   crash. Above 2¹⁶⁸ Sorrel can prove a prime p only when p − 1 or p + 1 has enough small factors. When

@@ -268,6 +268,41 @@ new = "self.base().divide(value, slope).map_err(twice).or(Ok(self.base().zero())
 test = "-p sorrel-poly --test polynomials"
 
 [[mistake]]
+why = "an inner polynomial comes from the wrong recurrence"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "whole((outer + 1) * j)"
+new = "whole(outer * j)"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a polynomial is taken apart although something is left over"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "if digit.len() > 1 {"
+new = "if digit.len() > 2 {"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a remainder in Sturm's chain keeps its sign"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "chain.push(self.negate(&rest));"
+new = "chain.push(rest);"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "each falling power is shifted by one only"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "let back = -Fraction::from(Integer::from(*count));"
+new = "let back = -Fraction::from(Integer::from((*count).min(1)));"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a fraction is put into a polynomial with the powers of its numerator"
+file = "crates/sorrel-poly/src/basic.rs"
+old = "power = self.multiply(&power, q, limits)?;"
+new = "power = self.multiply(&power, p, limits)?;"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
 why = "a product of two factors of the same degree passes for one without factors"
 file = "crates/sorrel-finite/src/modulus.rs"
 old = "let is_checked = step < degree && degree % step == 0 && is_prime(degree / step);"
@@ -771,6 +806,20 @@ new = "let term = |(e, c): &(Vec<u64>, &E)| (e.to_vec(), (*c).clone());"
 test = "-p sorrel-mpoly --test parts"
 
 [[mistake]]
+why = "a power of the highest coefficient is missing after a division in one variable"
+file = "crates/sorrel-mpoly/src/one_variable.rs"
+old = "            left -= 1;"
+new = "            left = left.saturating_sub(2);"
+test = "-p sorrel-mpoly --test division"
+
+[[mistake]]
+why = "a shift between two factors isn't tried out"
+file = "crates/sorrel-mpoly/src/shifts.rs"
+old = "(shifted == s.factor).then_some(shift)"
+new = "(!shifted.is_empty()).then_some(shift)"
+test = "-p sorrel-mpoly --test factors"
+
+[[mistake]]
 why = "a polynomial over a finite field counts as irreducible when its factors all have one degree"
 file = "crates/sorrel-factor/src/finite.rs"
 old = "Ok(matches!(parts.as_slice(), [(degree, _)] if *degree + 1 == f.len()))"
@@ -959,3 +1008,45 @@ file = "crates/sorrel-py/src/fractions.rs"
 old = "let s = whole.denominator() * times.numerator();"
 new = "let s = times.numerator().clone();"
 test = "pytest tests/test_primes.py"
+
+[[mistake]]
+why = "a bound for the smallest root is twice as high as it may be"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "bound.and_then(|bits| usize::try_from(-1 - bits).ok())"
+new = "bound.and_then(|bits| usize::try_from(-bits).ok())"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "a piece is left out although it may still have a root"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "let is_low_empty = count <= changes(&high.f) + usize::from(root.is_some());"
+new = "let is_low_empty = count <= changes(&high.f) + 1;"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the intervals of roots with different exponents may overlap"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "self.keep_apart(piece, &mut found[..others])?;"
+new = "self.keep_apart(piece, &mut found[..0])?;"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "an interval stays although one of its ends is outside"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "if ends.iter().all(|end| search.has(end)) {"
+new = "if ends.iter().any(|end| search.has(end)) {"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the root 0 is not counted"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "+ usize::from(f[0].is_zero()));"
+new = "+ usize::from(f.is_empty()));"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the ends of a piece don't get the scale of its polynomial"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "piece.a = &piece.a << bits;"
+new = "piece.a = &piece.a << 0;"
+test = "-p sorrel-factor --lib --test real_roots"
