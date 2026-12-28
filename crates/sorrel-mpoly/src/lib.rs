@@ -24,6 +24,7 @@ mod interpolate;
 mod lift;
 mod multiply;
 mod multivariate;
+mod one_variable;
 mod order;
 mod packing;
 mod power;

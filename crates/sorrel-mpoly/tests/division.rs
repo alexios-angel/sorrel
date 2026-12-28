@@ -193,6 +193,73 @@ fn quotients_that_do_not_exist() {
     assert!(started.elapsed().as_secs_f64() < 0.1);
 }
 
+/// The coefficients in one variable, from the constant one on.
+fn dense<R: Multivariate>(
+    ring: &MPolyRing<R>,
+    f: &MPoly<R::Element>,
+    i: usize,
+) -> Vec<MPoly<R::Element>> {
+    let mut list = Vec::new();
+    for (e, c) in ring.coefficients_in(f, i).unwrap() {
+        list.resize(list.len().max(e as usize + 1), ring.zero());
+        list[e as usize] = c;
+    }
+    list
+}
+
+/// Division in one variable against that of lists whose entries are the polynomials in the others.
+fn check_in_one_variable<R: Multivariate>(
+    ring: &MPolyRing<R>,
+    [a, b]: [&MPoly<R::Element>; 2],
+    i: usize,
+) {
+    let lists = PolyRing::new(ring.clone(), "x");
+    let [of_a, of_b] = [a, b].map(|f| dense(ring, f, i));
+    let (quotient, rest) = ring.div_rem_partly(a, b, i, &NONE).unwrap();
+    let slow = lists.div_rem_partly(&of_a, &of_b, &NONE).unwrap();
+    assert!((dense(ring, &quotient, i), dense(ring, &rest, i)) == slow);
+    [quotient, rest].iter().for_each(|f| check_form(ring, f));
+
+    let (quotient, rest) = ring.pseudo_div_rem(a, b, i, &NONE).unwrap();
+    let slow = lists.pseudo_div_rem(&of_a, &of_b, &NONE).unwrap();
+    assert!((dense(ring, &quotient, i), dense(ring, &rest, i)) == slow);
+    let steps = (of_a.len() + 1).saturating_sub(of_b.len());
+    let scaled = ring.mul(a, &ring.power(&of_b[of_b.len() - 1], steps as u64));
+    assert!(ring.add(&ring.mul(&quotient, b), &rest) == scaled);
+}
+
+fn check_all_variables<R: Multivariate>(base: &R) {
+    let mut random = Random::new(23);
+    for round in 0..60 {
+        let ring = MPolyRing::new(base.clone(), names(1 + round % 3), ORDERS[round % 2]).unwrap();
+        let largest = &[3, 2, 1][..ring.variables().len()];
+        let [b, c, rest] =
+            [3, 3, 2].map(|count| random_poly(&ring, &mut random, count, largest, 1));
+        // A multiple of the divisor, so that some coefficients can be divided, and something small.
+        let a = ring.add(&ring.mul(&b, &c), &rest);
+        for i in (0..largest.len()).filter(|_| !b.is_empty()) {
+            check_in_one_variable(&ring, [&a, &b], i);
+            check_in_one_variable(&ring, [&rest, &b], i);
+        }
+    }
+}
+
+#[test]
+fn division_in_one_variable() {
+    check_all_variables(&ZZ);
+    check_all_variables(&QQ);
+    check_all_variables(&PrimeField::new(3).unwrap());
+    let ring = MPolyRing::new(ZZ, names(2), Order::Lex).unwrap();
+    let error = ring.div_rem_partly(&ring.one(), &ring.zero(), 0, &NONE);
+    assert_eq!(error, Err(Error::DivisionByZero));
+    let error = ring.pseudo_div_rem(&ring.one(), &ring.zero(), 0, &NONE);
+    assert_eq!(error, Err(Error::DivisionByZero));
+    assert!(matches!(
+        ring.div_rem_partly(&ring.one(), &ring.one(), 2, &NONE),
+        Err(Error::Invalid(_))
+    ));
+}
+
 #[test]
 fn division_by_zero_and_limits() {
     let ring = MPolyRing::new(ZZ, names(4), Order::Lex).unwrap();
