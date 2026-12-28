@@ -6,20 +6,26 @@
 //! with a^(n-1) = 1 and gcd(a^((n-1)/q) - 1, n) = 1 modulo n, then every prime factor of n is one
 //! more than a multiple of the known part, so n is prime as soon as that part is above its square
 //! root (Brillhart, Lehmer and Selfridge, "New primality criteria and factorizations of 2^m +- 1",
-//! Mathematics of Computation 29, 1975). Here n - 1 is factored completely, so the known part is all
-//! of it, and larger than the square root with room to spare.
+//! Mathematics of Computation 29, 1975, after Pocklington, 1914).
 //!
-//! The factors of n - 1 are found with the same methods as any other factors, and are proven prime
-//! themselves, which ends because they are smaller. Above [`PROVABLE_BITS`] that costs more than it
-//! is worth, and a proof is refused by name.
+//! Up to [`COMPLETE_BITS`], n - 1 is factored completely, so the known part is all of it. Above
+//! that only the factors that are found cheaply count: the primes below 2048 and what the first
+//! level of the elliptic curves splits off. Each factor is proven prime itself, which ends because
+//! they are smaller, and one whose proof is out of reach doesn't count. When the known part stays
+//! below the square root, or the number is above [`PROVABLE_BITS`], a proof is refused by name.
 
+use crate::factor::{split, split_partly};
 use crate::primality::{Primality, primality};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_int::Integer;
 
-/// Up to how many bits a number is proven by the factors of n - 1. Factoring a number of this size
-/// takes a few hundred milliseconds here, and it covers products of two primes of 60 digits.
-pub(crate) const PROVABLE_BITS: usize = 168;
+/// Up to how many bits n - 1 is factored completely, which gives a proof unless all the bases of
+/// one of its primes fail. Factoring a number of this size takes a few hundred milliseconds here,
+/// and it covers products of two primes of 60 digits.
+const COMPLETE_BITS: usize = 168;
+
+/// Up to how many bits a proof is tried at all, with the cheap factors of n - 1.
+pub(crate) const PROVABLE_BITS: usize = 1024;
 
 /// How many bases are tried for one prime factor of n - 1. One of the first few always works for a
 /// prime, because only a factor of n - 1 divided by that prime can fail.
@@ -96,12 +102,31 @@ fn prove(n: &Integer, limits: &Limits) -> Result<bool> {
         return Err(unproven(n));
     }
     let less = n - 1;
-    for (q, _) in crate::factor::split(&less, limits)? {
-        if !is_prime(&q, limits)? || !has_witness(n, &less, &q, limits)? {
-            return Err(unproven(n));
+    let factors = match n.bits() <= COMPLETE_BITS {
+        true => split(&less, limits)?,
+        false => split_partly(&less, limits)?,
+    };
+    let mut known = Integer::ONE;
+    for (q, exponent) in factors {
+        if is_proven_prime(&q, limits)? && has_witness(n, &less, &q, limits)? {
+            known *= q.power(exponent);
         }
     }
-    Ok(true)
+    // Every prime factor of n is one more than a multiple of the known part, so above the square
+    // root there is only one, n itself.
+    match &known * &known > *n {
+        true => Ok(true),
+        false => Err(unproven(n)),
+    }
+}
+
+/// Whether a factor of n - 1 is proven prime. A composite one, and one whose proof is out of
+/// reach, are no part of the known part.
+fn is_proven_prime(q: &Integer, limits: &Limits) -> Result<bool> {
+    match is_prime(q, limits) {
+        Err(Error::Unsupported(_)) => Ok(false),
+        other => other,
+    }
 }
 
 /// Whether some base shows that no prime factor of n is one more than a multiple of q.
@@ -123,7 +148,7 @@ fn unproven(n: &Integer) -> Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -152,12 +177,41 @@ mod tests {
         assert_eq!(previous_prime(&Integer::from(2), &none), Ok(None));
     }
 
+    /// A prime p of 343 bits, where p - 1 is twice two primes of 171 and 172 bits.
+    pub(crate) fn out_of_reach() -> Integer {
+        let two = Integer::from(2);
+        (two.power(170) + 49) * (two.power(171) + 46229) * 2 + 1
+    }
+
     #[test]
-    fn refuses_a_proof_that_is_too_long() {
+    fn refuses_a_proof_that_is_out_of_reach() {
         let none = Limits::none();
-        let n = Integer::from(2).power(521) - 1;
+        let n = out_of_reach();
         let refusal = is_prime(&n, &none).unwrap_err();
-        assert!(refusal.to_string().contains("a proof that 686479766013"), "{refusal}");
+        assert!(refusal.to_string().contains("a proof that 895897896871"), "{refusal}");
         assert_eq!(primality(&n, &none).unwrap(), Primality::ProbablePrime);
+        let above = Integer::from(2).power(1279) - 1;
+        assert!(is_prime(&above, &none).unwrap_err().to_string().contains("a proof that"));
+    }
+
+    /// Composite numbers whose n - 1 has primes with witnesses: 561 passes Fermat's test to every
+    /// base coprime to it, and the known parts of 1387, 2047 and 3277 are above their cube roots.
+    #[test]
+    fn composite_numbers_are_never_proven() {
+        let none = Limits::none();
+        for n in [561, 1387, 2047, 3277] {
+            assert!(prove(&Integer::from(n), &none).is_err(), "{n}");
+        }
+    }
+
+    /// Primes above the complete factorization of n - 1, whose cheap factors are enough.
+    #[test]
+    fn proves_primes_with_part_of_n_less_one() {
+        let none = Limits::none();
+        // 3 * 2^189 + 1 is a prime of Proth's form, and 2^521 - 2 has many small factors.
+        let two = Integer::from(2);
+        for n in [two.power(189) * 3 + 1, two.power(521) - 1] {
+            assert!(is_prime(&n, &none).unwrap(), "{n}");
+        }
     }
 }

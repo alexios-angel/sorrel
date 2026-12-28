@@ -337,7 +337,7 @@ mod tests {
             assert!(roots.iter().all(|r| (r * r).div_rem(&p).unwrap().1 == square), "{a}");
         }
         // Square roots modulo a probable prime that cannot be proven are refused by name.
-        let long = Integer::from(2).power(521) - 1;
+        let long = crate::proof::tests::out_of_reach();
         let refusal = sqrt_mod(&Integer::from(4), &long, &none).unwrap_err();
         assert!(refusal.to_string().contains("a proof that"), "{refusal}");
     }

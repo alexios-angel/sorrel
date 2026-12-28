@@ -116,8 +116,23 @@ fn keep_leftover(
     Ok(())
 }
 
+/// How a number without small factors that is neither a probable prime nor a perfect power is
+/// split: a factor of it, or nothing to keep it as it is.
+type Finder = fn(&Integer, &Limits) -> Result<Option<Integer>>;
+
 /// The probable primes of a number with their exponents, ascending.
 pub(crate) fn split(n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64)>> {
+    split_with(n, |number, limits| large_factor(number, limits).map(Some), limits)
+}
+
+/// The factors of a number that are found cheaply, ascending: the primes below 2048, perfect
+/// powers, and what the first level of the curves splits off. A factor can be composite.
+pub(crate) fn split_partly(n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64)>> {
+    split_with(n, |number, limits| find_small_factor(number, &LEVELS[..1], limits), limits)
+}
+
+/// The factors of a number, where `finder` splits what is left at the end.
+fn split_with(n: &Integer, finder: Finder, limits: &Limits) -> Result<Vec<(Integer, u64)>> {
     if n.is_zero() {
         return Err(Error::invalid("the factors of zero"));
     }
@@ -127,7 +142,7 @@ pub(crate) fn split(n: &Integer, limits: &Limits) -> Result<Vec<(Integer, u64)>>
     let mut work = vec![(rest, 1)];
     while let Some((number, multiplicity)) = work.pop() {
         limits.check()?;
-        split_one(number, multiplicity, &mut found, &mut work, limits)?;
+        split_one((number, multiplicity), &mut found, &mut work, finder, limits)?;
     }
     merge(&mut found);
     Ok(found)
@@ -161,12 +176,13 @@ fn divide_small(rest: &mut Integer, found: &mut Vec<(Integer, u64)>) -> Result<(
     Ok(())
 }
 
-/// Splits one number: a leaf goes to the factors, and a composite gives two smaller numbers.
+/// Splits one number: a leaf goes to the factors, and a composite gives two smaller numbers, or is
+/// a leaf when the finder has no factor of it.
 fn split_one(
-    number: Integer,
-    multiplicity: u64,
+    (number, multiplicity): (Integer, u64),
     found: &mut Vec<(Integer, u64)>,
     work: &mut Vec<(Integer, u64)>,
+    finder: Finder,
     limits: &Limits,
 ) -> Result<()> {
     if number.is_one() {
@@ -185,9 +201,13 @@ fn split_one(
         work.push((base, multiplicity * degree));
         return Ok(());
     }
-    let factor = large_factor(&number, limits)?;
-    work.push((number.exact_quotient(&factor), multiplicity));
-    work.push((factor, multiplicity));
+    match finder(&number, limits)? {
+        Some(factor) => {
+            work.push((number.exact_quotient(&factor), multiplicity));
+            work.push((factor, multiplicity));
+        }
+        None => found.push((number, multiplicity)),
+    }
     Ok(())
 }
 
