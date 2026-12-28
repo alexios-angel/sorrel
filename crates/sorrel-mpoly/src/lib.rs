@@ -28,6 +28,7 @@ mod power;
 mod question;
 mod ranges;
 mod rationals;
+mod resultant;
 mod ring;
 mod search;
 mod sums;
