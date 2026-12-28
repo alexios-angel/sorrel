@@ -7,6 +7,7 @@ from sorrel._native import (
     QQ,
     ZZ,
     Element,
+    Factorization,
     Integer,
     LimitReached,
     Matrix,
@@ -15,6 +16,7 @@ from sorrel._native import (
     Ring,
     Unsupported,
     Zmod,
+    cyclotomic_poly,
 )
 
 __all__ = [
@@ -22,6 +24,7 @@ __all__ = [
     "QQ",
     "ZZ",
     "Element",
+    "Factorization",
     "Integer",
     "LimitReached",
     "Matrix",
@@ -30,6 +33,7 @@ __all__ = [
     "Ring",
     "Unsupported",
     "Zmod",
+    "cyclotomic_poly",
 ]
 
 # So that Fraction and others take these for what they are.

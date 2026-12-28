@@ -206,6 +206,7 @@ version = "0.1.0"
 dependencies = [
  "pyo3",
  "sorrel-base",
+ "sorrel-factor",
  "sorrel-finite",
  "sorrel-int",
  "sorrel-matrix",

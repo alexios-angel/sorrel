@@ -3,6 +3,7 @@
 use crate::convert::{Convert, Numbers, common, convert, with_quotients};
 use crate::element::{Answer, PyElement, with_value, wrap};
 use crate::errors::Failure;
+use crate::factor::{self, Factors, PyFactorization};
 use crate::numbers::write_integer;
 use crate::operators::{move_together, ring_of};
 use crate::ring::{element, elements};
@@ -12,7 +13,7 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyIterator, PyList, PyTuple};
 use sorrel_base::{Error, Limits, Result};
-use sorrel_finite::{ExtensionField, SmallField, is_irreducible};
+use sorrel_finite::{ExtensionField, SmallField};
 use sorrel_int::{Fraction, Integer};
 use sorrel_poly::{Poly, PolyRing};
 use sorrel_ring::{
@@ -51,16 +52,13 @@ pub trait Divisors: Numbers {
     fn discriminant(ring: &PolyRing<Self>, _: &Poly<Self>, _: &Limits) -> Result<Self::Element> {
         Err(refusal(ring, "discriminants"))
     }
-    fn is_irreducible(ring: &PolyRing<Self>, _: &Poly<Self>, _: &Limits) -> Result<bool> {
-        Err(refusal(ring, "the test for factors"))
-    }
     /// The content, and the polynomial divided by it.
     fn primitive(ring: &PolyRing<Self>, _: &Poly<Self>) -> Result<(Self::Element, Poly<Self>)> {
         Err(refusal(ring, "the content of a polynomial"))
     }
 }
 
-fn refusal<R: Numbers>(ring: &PolyRing<R>, what: &str) -> Error {
+pub fn refusal<R: Numbers>(ring: &PolyRing<R>, what: &str) -> Error {
     Error::unsupported(format!("{what} in {}[{:?}]", ring.base().name(), ring.variable()))
 }
 
@@ -114,13 +112,6 @@ macro_rules! finite_fields {
         impl Divisors for $field {
             by_coefficients!();
             by_euclid!();
-            fn is_irreducible(
-                ring: &PolyRing<Self>,
-                f: &Poly<Self>,
-                limits: &Limits,
-            ) -> Result<bool> {
-                is_irreducible(ring, f, limits)
-            }
         }
     )*};
 }
@@ -188,7 +179,7 @@ fn same<'a, R: Listed>(_: &Element<R>, other: &'a Value) -> &'a R::Element {
     &R::find(other).unwrap_or_else(|| unreachable!("a polynomial from another ring")).value
 }
 
-fn constant<R: Listed>(ring: &R, value: R::Element) -> Value {
+pub fn constant<R: Listed>(ring: &R, value: R::Element) -> Value {
     Listed::keep(Element { ring: Arc::new(ring.clone()), value })
 }
 
@@ -371,17 +362,123 @@ impl PyPolynomial {
         )
     }
 
-    /// Whether this can't be written as a product of polynomials of lower degree, over a finite field.
+    /// Whether this can't be written as a product of polynomials of lower degree. Constants can't be
+    /// written as such a product, but they don't count. Over ZZ, a common factor of the coefficients
+    /// doesn't count either.
     ///
-    /// >>> from sorrel import GF
+    /// >>> from sorrel import GF, ZZ
     /// >>> x = GF(7)["x"].gen()
-    /// >>> (x**2 + 1).is_irreducible(), (x**2 - 1).is_irreducible()
-    /// (True, False)
+    /// >>> (x**2 + 1).is_irreducible(), (x**2 - 1).is_irreducible(), ZZ["x"]([2, 2]).is_irreducible()
+    /// (True, False, True)
     #[pyo3(signature = (**limits))]
     fn is_irreducible(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
         let (py, limits) = (own.py(), read_limits(limits)?);
         with_poly!(value(own), f => {
-            run(py, limits, |limits| Divisors::is_irreducible(&*f.ring, &f.value, limits))
+            run(py, limits, |limits| Factors::is_irreducible(&*f.ring, &f.value, limits))
+        })
+    }
+
+    /// The factors that have no factors of their own, with their exponents, and the unit that is left.
+    ///
+    /// Over a finite field the highest coefficient of each factor is 1. Over ZZ and QQ each factor has
+    /// integer coefficients without a common divisor and a highest one above 0, as in SymPy.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> print((QQ["x"].gen()**4 + 4).factor())
+    /// (x**2 - 2*x + 2) * (x**2 + 2*x + 2)
+    #[pyo3(signature = (**limits))]
+    fn factor(
+        own: &Bound<'_, Self>,
+        limits: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<PyFactorization> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::factorization(py, f, limits))
+    }
+
+    /// The same factors as a tuple `(unit, [(factor, exponent), ...])`, as SymPy gives them.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> ZZ["x"]([6, 0, -6]).factor_list()
+    /// (-6, [(x - 1, 1), (x + 1, 1)])
+    #[pyo3(signature = (**limits))]
+    fn factor_list<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::listed(py, f, limits, false))
+    }
+
+    /// The square-free factorisation `(unit, [(part, exponent), ...])`: the parts have no square
+    /// factors and nothing in common, and come by their exponents. Over a field the highest
+    /// coefficient of each part is 1, as in SymPy.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (2 * (x - 1)**2 * (x + 1)**3).sqf_list()
+    /// (2, [(x - 1, 2), (x + 1, 3)])
+    #[pyo3(signature = (**limits))]
+    fn sqf_list<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::listed(py, f, limits, true))
+    }
+
+    /// The polynomial without its square factors: the product of the square-free parts.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> ((x - 1)**2 * (2 * x + 4)).sqf_part()
+    /// x**2 + x - 2
+    #[pyo3(signature = (**limits))]
+    fn sqf_part<'py>(own: &Bound<'py, Self>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        wrap(py, with_poly!(value(own), f => f.with(factor::square_free_part(py, f, limits)?)))
+    }
+
+    /// Whether no factor comes more than once. A common factor of the coefficients over ZZ doesn't
+    /// count, and 0 counts as square-free, as in SymPy.
+    ///
+    /// >>> from sorrel import GF
+    /// >>> x = GF(3)["x"].gen()
+    /// >>> (x**2 + 1).is_sqf(), (x**3 + 1).is_sqf()
+    /// (True, False)
+    #[pyo3(signature = (**limits))]
+    fn is_sqf(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::is_square_free(py, f, limits))
+    }
+
+    /// The roots in the ring of the coefficients as a dict, with their multiplicities, the smallest
+    /// root first. For the rational roots of a polynomial over ZZ, ask the same polynomial over QQ.
+    ///
+    /// >>> from sorrel import GF, QQ
+    /// >>> x = QQ["x"].gen()
+    /// >>> ((x - 3)**2 * (2 * x + 1) * (x**2 + 1)).roots(), GF(7)["x"]([6, 0, 0, 1]).roots()
+    /// ({QQ(-1, 2): 1, 3: 2}, {GF(7)(1): 1, GF(7)(2): 1, GF(7)(4): 1})
+    #[pyo3(signature = (**limits))]
+    fn roots<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => factor::roots(py, f, limits))
+    }
+
+    /// Whether this is one of the cyclotomic polynomials, whose roots are all the complex numbers of
+    /// one order.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (x**4 + 1).is_cyclotomic(), (x**4 + 2).is_cyclotomic()
+    /// (True, False)
+    #[pyo3(signature = (**limits))]
+    fn is_cyclotomic(own: &Bound<'_, Self>, limits: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => {
+            run(py, limits, |limits| Factors::is_cyclotomic(&*f.ring, &f.value, limits))
         })
     }
 

@@ -247,7 +247,7 @@ impl PyRing {
 }
 
 /// A variable has to be a name that Python can read, or what gets printed could not be pasted back.
-fn check_name(name: &str) -> PyResult<()> {
+pub fn check_name(name: &str) -> PyResult<()> {
     let starts_well = name.starts_with(|c: char| c.is_alphabetic() || c == '_');
     if starts_well && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return Ok(());
