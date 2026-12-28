@@ -23,11 +23,10 @@ const NEWTON: usize = 200;
 #[derive(Clone, Debug)]
 pub struct PolyDivisor<R: Ring> {
     divisor: Poly<R>,
-    /// The divisor from the highest coefficient on.
-    backwards: Poly<R>,
     /// The inverse of the highest coefficient.
     unit: R::Element,
-    /// The first coefficients of 1 / backwards as a power series, if long quotients are expected.
+    /// The first coefficients of 1 / divisor, read from the highest coefficient on, as a power series. It is
+    /// only there if long quotients are expected.
     inverse: Poly<R>,
 }
 
@@ -42,13 +41,13 @@ impl<R: Ring> PolyDivisor<R> {
     ) -> Result<PolyDivisor<R>> {
         let top = divisor.last().ok_or(Error::DivisionByZero)?;
         let unit = ring.base().inverse(top)?;
-        let backwards: Vec<_> = divisor.iter().rev().cloned().collect();
         let count = (most + 1).saturating_sub(divisor.len());
-        let inverse = match count.min(divisor.len()) >= NEWTON {
-            true => ring.inverse_series(&backwards, count, limits)?,
-            false => Vec::new(),
-        };
-        Ok(PolyDivisor { divisor: divisor.to_vec(), backwards, unit, inverse })
+        let mut inverse = Vec::new();
+        if count.min(divisor.len()) >= NEWTON {
+            let backwards: Vec<_> = divisor.iter().rev().take(count).cloned().collect();
+            inverse = ring.inverse_series(&backwards, count, limits)?;
+        }
+        Ok(PolyDivisor { divisor: divisor.to_vec(), unit, inverse })
     }
 
     /// The polynomial that divides.
@@ -64,14 +63,13 @@ impl<R: Ring> PolyDivisor<R> {
         limits: &Limits,
     ) -> Result<(Poly<R>, Poly<R>)> {
         let count = (a.len() + 1).saturating_sub(self.divisor.len());
-        if count == 0 {
-            return Ok((Vec::new(), a.to_vec()));
-        }
-        let quotient = match self.inverse.is_empty() || count < NEWTON {
-            true => self.short_quotient(ring, a, limits)?,
-            false => self.long_quotient(ring, a, limits)?,
+        let [quotient, rest] = if self.inverse.is_empty() || count < NEWTON {
+            ring.base().div_polys(a, &self.divisor, &self.unit, limits)?
+        } else {
+            let quotient = self.long_quotient(ring, a, limits)?;
+            let rest = self.rest(ring, a, &quotient, limits)?;
+            [quotient, rest]
         };
-        let rest = self.rest(ring, a, &quotient, limits)?;
         Ok((ring.trim(quotient), ring.trim(rest)))
     }
 
@@ -83,30 +81,6 @@ impl<R: Ring> PolyDivisor<R> {
         limits: &Limits,
     ) -> Result<Poly<R>> {
         Ok(self.div_rem(ring, a, limits)?.1)
-    }
-
-    /// One coefficient of the quotient after the other, from the highest one on.
-    fn short_quotient(
-        &self,
-        ring: &PolyRing<R>,
-        a: &[R::Element],
-        limits: &Limits,
-    ) -> Result<Poly<R>> {
-        let (base, size) = (ring.base(), self.divisor.len());
-        // Kept backwards, so that each sum of products runs over two lists in the same direction.
-        let count = a.len() + 1 - size;
-        let mut quotient: Poly<R> = Vec::with_capacity(count);
-        for (i, a) in a.iter().rev().take(count).enumerate() {
-            if i % 256 == 255 {
-                limits.check()?;
-            }
-            // quotient[j] meets backwards[i - j], which is divisor[size - 1 - i + j].
-            let first = (i + 1).saturating_sub(size);
-            let taken = base.dot(&quotient[first..], &self.divisor[size - 1 + first - i..]);
-            quotient.push(base.mul(&base.sub(a, &taken), &self.unit));
-        }
-        quotient.reverse();
-        Ok(quotient)
     }
 
     /// The highest coefficients of the product with the inverse, piece by piece if the inverse has too few.
@@ -147,26 +121,9 @@ impl<R: Ring> PolyDivisor<R> {
     ) -> Result<Poly<R>> {
         let base = ring.base();
         let count = self.divisor.len() - 1;
-        let product = match quotient.len().min(count) < NEWTON / 2 {
-            true => self.low_product(base, quotient),
-            false => base.mul_polys(
-                &quotient[..quotient.len().min(count)],
-                &self.divisor[..count],
-                limits,
-            )?,
-        };
+        let low = &quotient[..quotient.len().min(count)];
+        let product = base.mul_polys(low, &self.divisor[..count], limits)?;
         Ok(a[..count].iter().zip(&product).map(|(a, b)| base.sub(a, b)).collect())
-    }
-
-    /// The coefficients of `quotient * divisor` below the degree of the divisor.
-    fn low_product(&self, base: &R, quotient: &[R::Element]) -> Poly<R> {
-        let (count, size) = (self.divisor.len() - 1, self.divisor.len());
-        let entry = |i: usize| {
-            // quotient[j] meets divisor[i - j], which is backwards[size - 1 - i + j].
-            let last = quotient.len().min(i + 1);
-            base.dot(&quotient[..last], &self.backwards[size - 1 - i..])
-        };
-        (0..count).map(entry).collect()
     }
 
     /// `a` to a power, modulo the divisor.
@@ -211,6 +168,11 @@ impl<R: Ring> PolyRing<R> {
         b: &[R::Element],
         limits: &Limits,
     ) -> Result<(Poly<R>, Poly<R>)> {
+        if b.len() < NEWTON || a.len() < b.len() + NEWTON {
+            let unit = self.base().inverse(b.last().ok_or(Error::DivisionByZero)?)?;
+            let [quotient, rest] = self.base().div_polys(a, b, &unit, limits)?;
+            return Ok((self.trim(quotient), self.trim(rest)));
+        }
         PolyDivisor::new(self, b, a.len(), limits)?.div_rem(self, a, limits)
     }
 

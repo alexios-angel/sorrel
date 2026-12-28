@@ -67,6 +67,50 @@ pub fn mul_polys<R: Ring>(
     Ok(out)
 }
 
+/// The quotient and the remainder, see [`Ring::div_polys`]. Each coefficient is a sum of products.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_ring::{ZZ, lists};
+/// // x^2 + 5 = (x + 1) (x - 1) + 6
+/// let [a, b] = [vec![5, 0, 1], vec![1, 1]].map(|x| x.into_iter().map(i64::into).collect::<Vec<_>>());
+/// let [quotient, rest] = lists::div_polys(&ZZ, &a, &b, &1.into(), &Limits::none()).unwrap();
+/// assert_eq!((quotient, rest), (vec![(-1).into(), 1.into()], vec![6.into()]));
+/// ```
+pub fn div_polys<R: Ring>(
+    ring: &R,
+    a: &[R::Element],
+    b: &[R::Element],
+    unit: &R::Element,
+    limits: &Limits,
+) -> Result<[Vec<R::Element>; 2]> {
+    let size = b.len();
+    let count = (a.len() + 1).saturating_sub(size);
+    if count == 0 {
+        return Ok([Vec::new(), a.to_vec()]);
+    }
+    // Kept backwards, so that each sum of products runs over two lists in the same direction.
+    let mut quotient: Vec<R::Element> = Vec::with_capacity(count);
+    for (i, x) in a.iter().rev().take(count).enumerate() {
+        if i % 256 == 255 {
+            limits.check()?;
+        }
+        let first = (i + 1).saturating_sub(size);
+        let taken = ring.dot(&quotient[first..], &b[size - 1 + first - i..]);
+        quotient.push(ring.mul(&ring.sub(x, &taken), unit));
+    }
+    let mut rest = Vec::with_capacity(size - 1);
+    for (i, x) in a[..size - 1].iter().enumerate() {
+        if i % 256 == 255 {
+            limits.check()?;
+        }
+        let first = count.saturating_sub(i + 1);
+        rest.push(ring.sub(x, &ring.dot(&quotient[first..], &b[first + i + 1 - count..])));
+    }
+    quotient.reverse();
+    Ok([quotient, rest])
+}
+
 /// The product of two polynomials that are cut into a lower and an upper part at the same place. Three
 /// products of parts are enough, because
 /// (a + b x) (c + d x) = ac + ((a + b) (c + d) - ac - bd) x + bd x^2.

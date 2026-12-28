@@ -86,8 +86,10 @@ impl Modulus {
     /// `x` modulo the modulus, for an `x` below the modulus times 2^64. All products are.
     #[inline(always)]
     pub(crate) fn reduce_below(&self, x: u128) -> u64 {
-        let x = x << self.shift;
-        self.divide((x >> 64) as u64, x as u64).1 >> self.shift
+        // The shift is always below 64, and knowing that saves the compiler half of the work for it.
+        let shift = self.shift & 63;
+        let x = x << shift;
+        self.divide((x >> 64) as u64, x as u64).1 >> shift
     }
 
     /// `x` modulo the modulus.
@@ -278,6 +280,27 @@ impl Modulus {
         }
     }
 
+    /// Adds `f * a[i] + g * b[i]` to each `sum[i]`, with one reduction for both products.
+    ///
+    /// ```
+    /// use sorrel_word::Modulus;
+    /// let m = Modulus::new(7).unwrap();
+    /// let mut sum = [1, 2];
+    /// m.add_two_multiples(&mut sum, [2, 3], &[4, 5], &[6, 1]);
+    /// assert_eq!(sum, [6, 1]);
+    /// ```
+    pub fn add_two_multiples(&self, sum: &mut [u64], [f, g]: [u64; 2], a: &[u64], b: &[u64]) {
+        if self.shift == 0 {
+            self.add_multiple(sum, f, a);
+            return self.add_multiple(sum, g, b);
+        }
+        for ((sum, &a), &b) in sum.iter_mut().zip(a).zip(b) {
+            // 2 (n - 1)^2 + n - 1 is below n * 2^64, because n is below 2^63.
+            let products = u128::from(f) * u128::from(a) + u128::from(g) * u128::from(b);
+            *sum = self.reduce_below(products + u128::from(*sum));
+        }
+    }
+
     /// Multiplies each `row[i]` with `factor`.
     pub fn scale(&self, row: &mut [u64], factor: u64) {
         if self.shift == 0 {
@@ -377,9 +400,12 @@ mod tests {
         let (mut sum, mut scaled) = (b.to_vec(), b.to_vec());
         m.add_multiple(&mut sum, factor, a);
         m.scale(&mut scaled, factor);
+        let mut both = a.to_vec();
+        m.add_two_multiples(&mut both, [factor, m.value - 1], a, b);
         for i in 0..a.len() {
             assert_eq!(sum[i], m.add(b[i], m.mul(a[i], factor)));
             assert_eq!(scaled[i], m.mul(b[i], factor));
+            assert_eq!(both[i], m.sub(m.add(a[i], m.mul(a[i], factor)), b[i]));
         }
     }
 

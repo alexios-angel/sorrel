@@ -4,15 +4,9 @@
 //! first half of all quotients, and a recursive call for them is faster (Thull and Yap, "A unified
 //! approach to HGCD algorithms for polynomials and integers", 1990).
 
-use crate::divide::PolyDivisor;
 use crate::ring::{Poly, PolyRing};
 use sorrel_base::{Limits, Result};
 use sorrel_ring::{Domain, Field, LongPrimeField, PrimeField, Ring};
-
-/// Below this many coefficients, the steps are done one by one in a recursive call.
-const HALF_BY_STEPS: usize = 60;
-/// Below this many coefficients, the steps are done one by one until the end.
-const ALL_BY_STEPS: usize = 180;
 
 /// A ring that knows how to find common divisors of polynomials over it. The best way depends on the
 /// ring: over the integers, the plain method of Euclid would drown in long numbers.
@@ -144,9 +138,10 @@ impl<R: Field> Steps<R> {
         let (quotient, rest) = ring.div_rem_by_unit(a, b, limits)?;
         *a = std::mem::replace(b, rest);
         self.is_odd = !self.is_odd;
-        for [first, second] in &mut self.matrix {
-            let next = mul_add(ring, first, &quotient, second, limits)?;
-            *second = std::mem::replace(first, next);
+        for row in &mut self.matrix {
+            let [first, second] = row;
+            ring.base().add_poly_product(second, first, &quotient, limits)?;
+            row.swap(0, 1);
         }
         Ok(())
     }
@@ -168,7 +163,7 @@ impl<R: Field> Steps<R> {
 /// The steps until b has at most half as many coefficients as a had. `a` has to be longer than `b`.
 fn half<R: Field>(ring: &PolyRing<R>, a: Poly<R>, b: Poly<R>, limits: &Limits) -> Result<Steps<R>> {
     let middle = a.len() / 2;
-    if b.len() <= middle || a.len() < HALF_BY_STEPS {
+    if b.len() <= middle || a.len() < ring.base().euclid_by_steps()[0] {
         let mut steps = Steps::none(ring, a, b);
         while steps.after[1].len() > middle {
             steps.step(ring, limits)?;
@@ -200,7 +195,8 @@ impl<R: Field> Pair<R> {
     /// Many steps at once for long polynomials of about the same length, or else a single division.
     fn round(self, ring: &PolyRing<R>, limits: &Limits) -> Result<Pair<R>> {
         let [a, b] = self.numbers;
-        if b.len() >= ALL_BY_STEPS && a.len() > b.len() && 3 * b.len() > 2 * a.len() {
+        let is_long = b.len() >= ring.base().euclid_by_steps()[1];
+        if is_long && a.len() > b.len() && 3 * b.len() > 2 * a.len() {
             let steps = half(ring, a, b, limits)?;
             let cofactors = match &self.cofactors {
                 Some([x, y]) => Some(steps.apply(ring, [x, y], limits)?),
@@ -276,8 +272,7 @@ pub fn field_resultant<R: Field>(
     }
     while b.len() > 1 {
         limits.check()?;
-        let divisor = PolyDivisor::new(&ring, &b, a.len(), limits)?;
-        let rest = divisor.remainder(&ring, &a, limits)?;
+        let rest = ring.div_rem_by_unit(&a, &b, limits)?.1;
         if rest.is_empty() {
             return Ok(field.zero());
         }

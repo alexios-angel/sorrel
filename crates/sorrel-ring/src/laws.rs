@@ -100,8 +100,42 @@ fn check_lists<R: Ring>(ring: &R, elements: &[R::Element]) -> Result<(), String>
         let powers = (0..count).map(|i| ring.power(x, i as u64)).collect::<Vec<_>>();
         law(value == dot(&elements[..count], &powers), "the value of a polynomial", &[x])?;
     }
+    check_rows(ring, elements, &turned)?;
     check_products(ring, elements, &turned)?;
+    check_quotients(ring, elements)?;
     check_matrices(ring, elements, &turned)
+}
+
+fn check_rows<R: Ring>(ring: &R, a: &[R::Element], b: &[R::Element]) -> Result<(), String> {
+    for factor in a {
+        let (mut sum, mut scaled) = (b.to_vec(), b.to_vec());
+        ring.add_multiple(&mut sum, factor, a);
+        ring.scale(&mut scaled, factor);
+        for i in 0..a.len() {
+            let expected = ring.add(&b[i], &ring.mul(factor, &a[i]));
+            law(sum[i] == expected, "a multiple of a row", &[factor, &a[i], &b[i]])?;
+            law(scaled[i] == ring.mul(&b[i], factor), "a row times a number", &[factor, &b[i]])?;
+        }
+    }
+    Ok(())
+}
+
+/// Divides by every beginning of the list with a 1 after it, or with -1.
+fn check_quotients<R: Ring>(ring: &R, a: &[R::Element]) -> Result<(), String> {
+    let all: Vec<_> = a.iter().collect();
+    let units = [ring.one(), ring.negate(&ring.one())];
+    for (size, unit) in (0..a.len()).flat_map(|size| units.iter().map(move |unit| (size, unit))) {
+        let mut b = a[..size].to_vec();
+        b.push(unit.clone());
+        let divided = ring.div_polys(a, &b, unit, &Limits::none());
+        let [quotient, rest] = divided.map_err(|error| error.to_string())?;
+        law(quotient.len() == a.len() - size && rest.len() == size, "a length", &all)?;
+        let product = ring.mul_polys(&quotient, &b, &Limits::none());
+        let mut sum = product.map_err(|error| error.to_string())?;
+        sum.iter_mut().zip(&rest).for_each(|(sum, x)| ring.add_to(sum, x));
+        law(sum == a, "quotient * divisor + rest = a", &all)?;
+    }
+    Ok(())
 }
 
 fn check_products<R: Ring>(ring: &R, a: &[R::Element], b: &[R::Element]) -> Result<(), String> {
@@ -120,6 +154,26 @@ fn check_products<R: Ring>(ring: &R, a: &[R::Element], b: &[R::Element]) -> Resu
             "a length",
             &all,
         )?;
+    }
+    check_sums_with_products(ring, a, b)
+}
+
+/// Adds products to a list that is shorter, and to one that is longer.
+fn check_sums_with_products<R: Ring>(
+    ring: &R,
+    a: &[R::Element],
+    b: &[R::Element],
+) -> Result<(), String> {
+    let all: Vec<_> = a.iter().collect();
+    let sizes = (0..a.len()).flat_map(|m| (0..4).flat_map(move |n| [(m, n, 1), (m, n, a.len())]));
+    for (m, n, size) in sizes {
+        let (a, c, mut sum) = (&a[..m], &b[..n.min(b.len())], b[..size].to_vec());
+        let mut expected = ring.mul_polys(a, c, &Limits::none()).map_err(|x| x.to_string())?;
+        expected.resize(expected.len().max(size), ring.zero());
+        expected.iter_mut().zip(&sum).for_each(|(x, y)| *x = ring.add(x, y));
+        let added = ring.add_poly_product(&mut sum, a, c, &Limits::none());
+        added.map_err(|error| error.to_string())?;
+        law(sum == expected, "a sum with a product of polynomials", &all)?;
     }
     Ok(())
 }

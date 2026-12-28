@@ -22,6 +22,9 @@ pub struct Prime;
 impl Kind for Any {}
 impl Kind for Prime {}
 
+/// A quotient with more coefficients than this is found faster with sums of products.
+const ROWS: usize = 16;
+
 /// The integers modulo a number below 2^64. An element is a word below the modulus.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Residues<K> {
@@ -81,6 +84,41 @@ impl<K: Kind> Residues<K> {
     #[inline]
     pub fn modulus(&self) -> &Modulus {
         &self.modulus
+    }
+
+    /// The quotient and the remainder as everybody learns it in school, but with two coefficients of the
+    /// quotient at a time. `below` is the divisor without its highest coefficient.
+    fn divide_by_rows(&self, a: &[u64], below: &[u64], unit: u64) -> [Vec<u64>; 2] {
+        let (m, mut rest) = (&self.modulus, a.to_vec());
+        let mut quotient = Vec::with_capacity(a.len() - below.len());
+        while rest.len() >= below.len() + 2 && !below.is_empty() {
+            quotient.extend(self.take_two_rows(&mut rest, below, unit));
+        }
+        while rest.len() > below.len()
+            && let Some(top) = rest.pop()
+        {
+            let factor = m.mul(top, unit);
+            let start = rest.len() - below.len();
+            m.add_multiple(&mut rest[start..], m.negate(factor), below);
+            quotient.push(factor);
+        }
+        quotient.reverse();
+        [quotient, rest]
+    }
+
+    /// Takes two multiples of the divisor from `rest`, which gets two coefficients shorter. Gives the
+    /// two coefficients of the quotient, the higher one first.
+    fn take_two_rows(&self, rest: &mut Vec<u64>, below: &[u64], unit: u64) -> [u64; 2] {
+        let (m, end) = (&self.modulus, rest.len() - 2);
+        let first = m.mul(rest[end + 1], unit);
+        let next = m.sub(rest[end], m.mul(first, below[below.len() - 1]));
+        let second = m.mul(next, unit);
+        rest.truncate(end);
+        let factors = [m.negate(second), m.negate(first)];
+        let row = &mut rest[end - below.len()..];
+        row[0] = m.mul_add(factors[0], below[0], row[0]);
+        m.add_two_multiples(&mut row[1..], factors, &below[1..], below);
+        [first, second]
     }
 }
 
@@ -164,6 +202,44 @@ impl<K: Kind> Ring for Residues<K> {
         } else {
             lists::mul_polys_by_columns(self, a, b, limits)
         }
+    }
+    fn add_poly_product(
+        &self,
+        sum: &mut Vec<u64>,
+        a: &[u64],
+        b: &[u64],
+        limits: &Limits,
+    ) -> Result<()> {
+        // Euclid's algorithm needs mostly this one, and then a list for the product would cost as much
+        // as the product.
+        if let ([f, g], [first, .., last]) = (b, a) {
+            let m = &self.modulus;
+            sum.resize(sum.len().max(a.len() + 1), 0);
+            sum[0] = m.mul_add(*f, *first, sum[0]);
+            m.add_two_multiples(&mut sum[1..a.len()], [*f, *g], &a[1..], a);
+            sum[a.len()] = m.mul_add(*g, *last, sum[a.len()]);
+            return Ok(());
+        }
+        let product = self.mul_polys(a, b, limits)?;
+        sum.resize(sum.len().max(product.len()), 0);
+        sum.iter_mut().zip(&product).for_each(|(sum, x)| self.add_to(sum, x));
+        Ok(())
+    }
+    fn div_polys(
+        &self,
+        a: &[u64],
+        b: &[u64],
+        unit: &u64,
+        limits: &Limits,
+    ) -> Result<[Vec<u64>; 2]> {
+        let [below @ .., _] = b else { return Err(Error::DivisionByZero) };
+        if a.len() < b.len() || a.len() - b.len() >= ROWS {
+            return lists::div_polys(self, a, b, unit, limits);
+        }
+        Ok(self.divide_by_rows(a, below, *unit))
+    }
+    fn euclid_by_steps(&self) -> [usize; 2] {
+        if self.modulus.bits() <= 32 { [150, 900] } else { [400, 2500] }
     }
     fn mul_matrices(
         &self,

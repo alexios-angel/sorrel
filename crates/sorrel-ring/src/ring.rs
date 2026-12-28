@@ -176,6 +176,40 @@ pub trait Ring: Clone + PartialEq + Debug + Send + Sync + 'static {
         lists::mul_polys(self, a, b, limits)
     }
 
+    /// `sum += a * b` for polynomials. The sum gets as many coefficients as it needs, and the highest ones
+    /// may be zero.
+    fn add_poly_product(
+        &self,
+        sum: &mut Vec<Self::Element>,
+        a: &[Self::Element],
+        b: &[Self::Element],
+        limits: &Limits,
+    ) -> Result<()> {
+        let product = self.mul_polys(a, b, limits)?;
+        sum.resize(sum.len().max(product.len()), self.zero());
+        sum.iter_mut().zip(&product).for_each(|(sum, x)| self.add_to(sum, x));
+        Ok(())
+    }
+
+    /// The quotient and the remainder of two polynomials, where `unit` is the inverse of the highest
+    /// coefficient of `b`. The remainder has one coefficient less than `b`, or all of `a` if that is
+    /// shorter, and the highest ones may be zero.
+    fn div_polys(
+        &self,
+        a: &[Self::Element],
+        b: &[Self::Element],
+        unit: &Self::Element,
+        limits: &Limits,
+    ) -> Result<[Vec<Self::Element>; 2]> {
+        lists::div_polys(self, a, b, unit, limits)
+    }
+
+    /// Below which lengths Euclid's algorithm for polynomials goes step by step: inside the half-gcd method,
+    /// and before that method is used at all. A ring whose own `div_polys` is fast has larger ones.
+    fn euclid_by_steps(&self) -> [usize; 2] {
+        [60, 180]
+    }
+
     /// The values of a polynomial at some points. This one is best for a few points, or when numbers don't
     /// get longer.
     fn values(

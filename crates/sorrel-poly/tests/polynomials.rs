@@ -5,6 +5,7 @@ use sorrel_int::{Fraction, Integer};
 use sorrel_poly::{Coefficients, Poly, PolyDivisor, PolyRing};
 use sorrel_ring::{
     EuclideanDomain, Field, Integers, LongPrimeField, PrimeField, QQ, ResiduesModN, Ring, ZZ, laws,
+    word_primes,
 };
 
 const NONE: Limits = Limits::none();
@@ -161,11 +162,23 @@ fn common_divisors() {
     ];
     check_cofactors(PrimeField::new(2).unwrap(), &sizes);
     check_cofactors(PrimeField::new(4_611_686_018_427_387_847).unwrap(), &sizes);
+    // Short moduli do single steps for longer than others.
+    check_cofactors(PrimeField::new(4_611_686_018_427_387_847).unwrap(), &[[5, 2800, 2790]]);
     check_cofactors(big_field(), &sizes[..10]);
     check_cofactors(QQ, &sizes[..6]);
     let ring = PolyRing::new(ZZ, "x");
     let mut random = Random::new(5);
     sizes[..8].iter().for_each(|&sizes| check_gcd(&ring, &mut random, sizes));
+}
+
+/// x and x + p look the same modulo p, the first prime that is tried.
+#[test]
+fn a_prime_that_makes_two_polynomials_the_same() {
+    let ring = PolyRing::new(ZZ, "x");
+    let p = word_primes().next().unwrap().characteristic();
+    let (a, b) = (ring.generator(), ring.from_integers([p, Integer::ONE]));
+    assert_eq!(ring.gcd(&a, &b, &NONE), Ok(ring.one()));
+    assert_eq!(ring.gcd(&b, &a, &NONE), Ok(ring.one()));
 }
 
 #[test]
