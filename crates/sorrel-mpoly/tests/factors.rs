@@ -262,8 +262,6 @@ fn three_sparse_factors() {
     assert_eq!(found.factors.len(), 3);
 }
 
-/// Work that takes long or needs much memory stops when the limits say so, and a dense form that is too
-/// large is refused by name.
 /// The shifts up to a bound for which both polynomials have a common factor with the first variable.
 fn slow_shifts(ring: &MPolyRing<Integers>, f: &Poly, g: &Poly, bound: i64) -> BTreeSet<Integer> {
     let has_common = |a: &Integer| {
@@ -307,8 +305,16 @@ fn shifts_between_factors() {
     assert!(found > 20, "{found}");
     let zero = BTreeSet::from([Integer::ZERO]);
     assert_eq!(ring.dispersions(&ring.one(), &ring.generator(0).unwrap(), 0, &NONE), Ok(zero));
+    // For x^2 + 7 the two highest coefficients ask for a shift by 1, but that gives x^2 + 2*x + 8.
+    let square = |b: i64, c: i64| {
+        ring.from_terms([([2, 0], 1.into()), ([1, 0], b.into()), ([0, 0], c.into())]).unwrap()
+    };
+    let shifts = |c| ring.dispersions(&square(2, c), &square(0, 7), 0, &NONE).unwrap();
+    assert_eq!((shifts(5), shifts(8)), (BTreeSet::new(), BTreeSet::from([Integer::ONE])));
 }
 
+/// Work that takes long or needs much memory stops when the limits say so, and a dense form that is too
+/// large is refused by name.
 #[test]
 fn limits() {
     let ring = MPolyRing::new(ZZ, names(3), Order::Lex).unwrap();

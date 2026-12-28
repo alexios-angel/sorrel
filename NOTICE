@@ -21,6 +21,7 @@ These are the files, and where their code comes from:
   crates/sorrel-mpoly/src/lift.rs     FLINT 3.6.0, src/fmpz_mpoly_factor/mpoly_hlift.c and mpoly_pfrac.c
   crates/sorrel-mpoly/src/wang.rs     FLINT 3.6.0, src/fmpz_mpoly_factor/irred_wang.c and lcc_wang.c
   crates/sorrel-py/src/work.rs        Zorn, crates/zorn-py/src/solver.rs
+  crates/sorrel-prime/src/siqs/mod.rs FLINT 3.6.0, src/qsieve.h (sizes of the factor base)
   tests/test_crates.py                Zorn, tests/test_crates.py
 
 Zorn is Copyright 2026 Alexios Angel, and it is under the Apache License, version 2.0, WITH
@@ -43,6 +44,7 @@ GNU LGPL, version 3 or later: https://flintlib.org
   crates/sorrel-expr/src/roots.rs     SymPy, core/numbers.py, core/mul.py
   crates/sorrel-expr/src/substitute.rs  SymPy, core/add.py, core/mul.py, core/power.py
   crates/sorrel-expr/src/together.rs  SymPy, core/exprtools.py, polys/rationaltools.py
+  crates/sorrel-factor/src/real_roots.rs  SymPy, polys/rootisolation.py
   python/sorrel/symbols.py            SymPy, core/symbol.py
 
 These follow the rules of SymPy 1.14 and were written anew. SymPy is under this licence:

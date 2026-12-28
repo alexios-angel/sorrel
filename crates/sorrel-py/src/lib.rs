@@ -7,12 +7,14 @@
 #![allow(clippy::clone_on_copy)]
 
 mod arrays;
+mod congruences;
 mod convert;
 mod element;
 mod entries;
 mod errors;
 mod expression;
 mod factor;
+mod fractions;
 mod gpu;
 mod integer;
 mod matrix;
@@ -20,6 +22,7 @@ mod numbers;
 mod operators;
 mod poly;
 mod polynomial;
+mod primes;
 mod processor;
 mod rational;
 mod ring;
@@ -35,6 +38,12 @@ mod _native {
     use super::{Bound, PyModule, PyResult};
 
     #[pymodule_export]
+    use crate::congruences::{
+        crt, discrete_log, is_primitive_root, is_quad_residue, jacobi_symbol, legendre_symbol,
+        mod_inverse, n_order, nthroot_mod, primitive_root, quadratic_residues, solve_congruence,
+        sqrt_mod,
+    };
+    #[pymodule_export]
     use crate::element::PyElement;
     #[pymodule_export]
     use crate::errors::{LimitReached, Unsupported};
@@ -42,6 +51,11 @@ mod _native {
     use crate::expression::{PyExpr, PySymbol, call_function, in_order, read_expression};
     #[pymodule_export]
     use crate::factor::{PyFactorization, cyclotomic_poly};
+    #[pymodule_export]
+    use crate::fractions::{
+        continued_fraction, continued_fraction_convergents, continued_fraction_iterator,
+        continued_fraction_periodic, egyptian_fraction,
+    };
     #[pymodule_export]
     use crate::gpu::PyGpu;
     #[pymodule_export]
@@ -55,6 +69,13 @@ mod _native {
     };
     #[pymodule_export]
     use crate::polynomial::PyPolynomial;
+    #[pymodule_export]
+    use crate::primes::{
+        Unproven, divisor_count, divisor_sigma, divisors, factorint, igcd, ilcm, integer_nthroot,
+        is_square, isprime, mobius, multiplicity, multiplicity_in_factorial, nextprime,
+        npartitions, perfect_power, prevprime, prime, primefactors, primepi, primerange, primorial,
+        randprime, reduced_totient, totient,
+    };
     #[pymodule_export]
     use crate::processor::{best_build, build};
     #[pymodule_export]

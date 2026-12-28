@@ -34,8 +34,8 @@ test = "-p sorrel-word --lib"
 [[mistake]]
 why = "the second half of the test for primes is left out"
 file = "crates/sorrel-word/src/prime.rs"
-old = "test.passes_base_two() && test.passes_lucas()"
-new = "test.passes_base_two()"
+old = "passes_base_two(&field) && passes_lucas(&field)"
+new = "passes_base_two(&field)"
 test = "-p sorrel-word --lib"
 
 [[mistake]]
@@ -275,6 +275,41 @@ file = "crates/sorrel-poly/src/points.rs"
 old = "self.base().divide(value, slope).map_err(twice)"
 new = "self.base().divide(value, slope).map_err(twice).or(Ok(self.base().zero()))"
 test = "-p sorrel-poly --test polynomials"
+
+[[mistake]]
+why = "an inner polynomial comes from the wrong recurrence"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "whole((outer + 1) * j)"
+new = "whole(outer * j)"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a polynomial is taken apart although something is left over"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "if digit.len() > 1 {"
+new = "if digit.len() > 2 {"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a remainder in Sturm's chain keeps its sign"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "chain.push(self.negate(&rest));"
+new = "chain.push(rest);"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "each falling power is shifted by one only"
+file = "crates/sorrel-poly/src/rationals.rs"
+old = "let back = -Fraction::from(Integer::from(*count));"
+new = "let back = -Fraction::from(Integer::from((*count).min(1)));"
+test = "-p sorrel-poly --test rationals"
+
+[[mistake]]
+why = "a fraction is put into a polynomial with the powers of its numerator"
+file = "crates/sorrel-poly/src/basic.rs"
+old = "power = self.multiply(&power, q, limits)?;"
+new = "power = self.multiply(&power, p, limits)?;"
+test = "-p sorrel-poly --test rationals"
 
 [[mistake]]
 why = "a product of two factors of the same degree passes for one without factors"
@@ -907,6 +942,20 @@ new = "let term = |(e, c): &(Vec<u64>, &E)| (e.to_vec(), (*c).clone());"
 test = "-p sorrel-mpoly --test parts"
 
 [[mistake]]
+why = "a power of the highest coefficient is missing after a division in one variable"
+file = "crates/sorrel-mpoly/src/one_variable.rs"
+old = "            left -= 1;"
+new = "            left = left.saturating_sub(2);"
+test = "-p sorrel-mpoly --test division"
+
+[[mistake]]
+why = "a shift between two factors isn't tried out"
+file = "crates/sorrel-mpoly/src/shifts.rs"
+old = "(shifted == s.factor).then_some(shift)"
+new = "(!shifted.is_empty()).then_some(shift)"
+test = "-p sorrel-mpoly --test factors"
+
+[[mistake]]
 why = "a polynomial over a finite field counts as irreducible when its factors all have one degree"
 file = "crates/sorrel-factor/src/finite.rs"
 old = "Ok(matches!(parts.as_slice(), [(degree, _)] if *degree + 1 == f.len()))"
@@ -954,3 +1003,186 @@ file = "crates/sorrel-factor/src/factorization.rs"
 old = "let power = ring.power_within(factor, exponent, limits)?;"
 new = "let power = factor.clone();"
 test = "-p sorrel-factor --tests"
+
+[[mistake]]
+why = "a prime crosses out its multiples without the carry of the wheel"
+file = "crates/sorrel-prime/src/sieve.rs"
+old = "byte += tens * GAPS[turn] as usize + usize::from(carry);"
+new = "byte += tens * GAPS[turn] as usize;"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "the Lucas half of the test for long primes is left out"
+file = "crates/sorrel-prime/src/strong.rs"
+old = """    Ok(passes_base_two(&field, n, &mut scratch, limits)?
+        && passes_lucas(&field, n, &mut scratch, limits)?)"""
+new = "    passes_base_two(&field, n, &mut scratch, limits)"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "the count of primes sifts the small values from the prime on, not from its square"
+file = "crates/sorrel-prime/src/count.rs"
+old = "for v in (p * p..=root).rev() {"
+new = "for v in (p..=root).rev() {"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "a prime of the totient is counted once too often"
+file = "crates/sorrel-prime/src/arithmetic.rs"
+old = "value = value * (&prime - 1) * prime.power(exponent - 1);"
+new = "value = value * (&prime - 1) * prime.power(exponent);"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "powers of two are no different for the Carmichael function"
+file = "crates/sorrel-prime/src/arithmetic.rs"
+old = "let part = (&prime - 1) * prime.power(exponent - 1 - less);"
+new = "let part = (&prime - 1) * prime.power(exponent - 1);"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "a square root modulo a power of a prime is lifted to the power below"
+file = "crates/sorrel-prime/src/roots.rs"
+old = "        let power = prime.power(step + 1);"
+new = "        let power = prime.power(step);"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "the order of a number is lowered by a prime without testing the smaller exponent"
+file = "crates/sorrel-prime/src/order.rs"
+old = "if !a.power_mod(&smaller, n, limits)?.is_one() {"
+new = "if !a.power_mod(&order, n, limits)?.is_one() {"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "congruences that contradict each other are solved all the same"
+file = "crates/sorrel-prime/src/congruence.rs"
+old = "let Some(times) = difference.checked_quotient(&common) else {"
+new = "let Some(times) = Some(difference.clone()) else {"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "the roots of the quadratic sieve move the wrong way between polynomials"
+file = "crates/sorrel-prime/src/siqs/poly.rs"
+old = "*r = shift(*r, step, p, is_minus)"
+new = "*r = shift(*r, step, p, !is_minus)"
+test = "-p sorrel-prime --lib siqs::poly"
+
+[[mistake]]
+why = "a number that is only probably prime passes as proven"
+file = "crates/sorrel-py/src/primes.rs"
+old = "        Primality::ProbablePrime => unproven(truth(py, true)?, assumption(&n)),"
+new = "        Primality::ProbablePrime => truth(py, true),"
+test = "pytest tests/test_primes.py"
+
+[[mistake]]
+why = "a doubling on the curves adds the square of X - Z where it should take it away"
+file = "crates/sorrel-prime/src/ecm.rs"
+old = "        field.add(more, difference)?;"
+new = "        field.sub(more, difference)?;"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "the second stage of the curves compares with the multiple one step back"
+file = "crates/sorrel-prime/src/ecm.rs"
+old = "            self.cross(&mut product, &current, &small[j as usize])?;"
+new = "            self.cross(&mut product, &before, &small[j as usize])?;"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "the roots of a multiple of p modulo a power of p repeat too early"
+file = "crates/sorrel-prime/src/order.rs"
+old = "    let step = prime.power(exponent - times + times / degree);"
+new = "    let step = prime.power(exponent - times);"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "Newton's step for an n-th root goes the wrong way"
+file = "crates/sorrel-prime/src/order.rs"
+old = "        return Ok(vec![(r - step).div_rem(next)?.1]);"
+new = "        return Ok(vec![(r + step).div_rem(next)?.1]);"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "a proof forgets that a witness has to be coprime to the number"
+file = "crates/sorrel-prime/src/proof.rs"
+old = "let is_coprime = (&power - 1).gcd_within(n, limits)?.is_one();"
+new = "let is_coprime = true;"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "a proof takes a known part above the cube root for enough"
+file = "crates/sorrel-prime/src/proof.rs"
+old = "Ok(&known * &known > *n)"
+new = "Ok(&known * &known * &known > *n)"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "a proof with n + 1 forgets that a term of the sequence has to be coprime to the number"
+file = "crates/sorrel-prime/src/proof.rs"
+old = "if scaled.gcd_within(n, limits)?.is_one() {"
+new = "if true {"
+test = "-p sorrel-prime --lib"
+
+[[mistake]]
+why = "a factor is divided out only by its squares, and once by none of them"
+file = "crates/sorrel-prime/src/powers.rs"
+old = "for (place, square) in squares.iter().enumerate().rev().skip(1) {"
+new = "for (place, square) in squares.iter().enumerate().rev().skip(2) {"
+test = "-p sorrel-prime --lib powers"
+
+[[mistake]]
+why = "a square root that is taken away is rounded like one that is added"
+file = "crates/sorrel-prime/src/fractions.rs"
+old = "let root = if q.is_negative() { -root - 1 } else { root };"
+new = "let root = if q.is_negative() { -root } else { root };"
+test = "-p sorrel-prime --lib fractions"
+
+[[mistake]]
+why = "a formula loses the number below the line of its whole part"
+file = "crates/sorrel-py/src/fractions.rs"
+old = "let s = whole.denominator() * times.numerator();"
+new = "let s = times.numerator().clone();"
+test = "pytest tests/test_primes.py"
+
+[[mistake]]
+why = "a bound for the smallest root is twice as high as it may be"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "bound.and_then(|bits| usize::try_from(-1 - bits).ok())"
+new = "bound.and_then(|bits| usize::try_from(-bits).ok())"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "a piece is left out although it may still have a root"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "let is_low_empty = count <= changes(&high.f) + usize::from(root.is_some());"
+new = "let is_low_empty = count <= changes(&high.f) + 1;"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the intervals of roots with different exponents may overlap"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "self.keep_apart(piece, &mut found[..others])?;"
+new = "self.keep_apart(piece, &mut found[..0])?;"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "an interval stays although one of its ends is outside"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "if ends.iter().all(|end| search.has(end)) {"
+new = "if ends.iter().any(|end| search.has(end)) {"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the root 0 is not counted"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "+ usize::from(f[0].is_zero()));"
+new = "+ usize::from(f.is_empty()));"
+test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "the ends of a piece don't get the scale of its polynomial"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "piece.a = &piece.a << bits;"
+new = "piece.a = &piece.a << 0;"
+test = "-p sorrel-factor --lib --test real_roots"

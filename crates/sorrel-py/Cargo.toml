@@ -25,6 +25,7 @@ sorrel-matrix.workspace = true
 sorrel-mpoly.workspace = true
 sorrel-opencl.workspace = true
 sorrel-poly.workspace = true
+sorrel-prime.workspace = true
 sorrel-ring.workspace = true
 
 [lints]

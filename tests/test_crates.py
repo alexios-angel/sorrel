@@ -25,8 +25,9 @@ USES = {
     "sorrel-opencl": "base int ring matrix",
     "sorrel-mpoly": "base word int ring poly finite matrix factor",
     "sorrel-expr": "base int ring mpoly",
-    "sorrel-py": "opencl base int ring poly finite matrix expr factor mpoly",
-    "sorrel-bench": "opencl base word int ring poly finite matrix expr lattice factor mpoly",
+    "sorrel-prime": "base word int",
+    "sorrel-py": "opencl base int ring poly finite matrix expr factor mpoly prime",
+    "sorrel-bench": "opencl base word int ring poly finite matrix expr lattice factor mpoly prime",
 }
 
 # Files that may contain unsafe code, and why there is no other way.

@@ -25,6 +25,7 @@ logos = { version = "0.16.2", features = ["forbid_unsafe"] }
 sorrel-mpoly = { path = "crates/sorrel-mpoly" }
 sorrel-lattice = { path = "crates/sorrel-lattice" }
 sorrel-factor = { path = "crates/sorrel-factor" }
+sorrel-prime = { path = "crates/sorrel-prime" }
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context"] }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 

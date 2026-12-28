@@ -11,6 +11,7 @@ mod lattices;
 mod matrices;
 mod numbers;
 mod polynomials;
+mod primes;
 mod question;
 mod run;
 mod several;
@@ -55,6 +56,7 @@ fn main() -> ExitCode {
         several::answer,
         lattices::answer,
         factors::answer,
+        primes::answer,
     ];
     if !areas.iter().any(|answer| answer(&mut question, &mut run)) {
         eprintln!("not supported yet: {}", question.operation);

@@ -12,8 +12,24 @@ const LONG: usize = 600;
 
 /// Arithmetic modulo an odd number n without any division (Montgomery, "Modular multiplication without
 /// trial division", 1985). With R = 2^64 to the number of digits of n, every x stands for x / R.
+///
+/// A residue is a list of as many digits as n has, the lowest first. [`Montgomery::enter`] gives the
+/// one that stands for a number, and [`Montgomery::leave`] gives the number back. The others take only
+/// residues that came from these functions, with the same n. A list of another length is refused.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_int::{Integer, Montgomery};
+/// let n = Integer::from(10).power(30) + 57;
+/// let none = Limits::none();
+/// let field = Montgomery::new(&n, &none).unwrap();
+/// let [a, b] = [3, -1].map(|x| field.enter(&Integer::from(x)).unwrap());
+/// let (mut product, mut scratch) = (a.clone(), field.scratch());
+/// field.mul(&mut product, &a, &b, &mut scratch).unwrap();
+/// assert_eq!(field.leave(&product), Ok(n - 3));
+/// ```
 #[derive(Clone, Debug)]
-pub(crate) struct Montgomery<'a> {
+pub struct Montgomery<'a> {
     n: Vec<u64>,
     inverse: Inverse,
     /// R^2 modulo n, which brings numbers into this form.
@@ -31,7 +47,8 @@ enum Inverse {
 }
 
 /// Memory for the products, so that they don't ask for new memory each time.
-pub(crate) struct Scratch {
+#[derive(Clone, Debug)]
+pub struct Scratch {
     product: Vec<u64>,
     /// How often n is added, and that multiple of n. Only a long n needs these.
     factor: Vec<u64>,
@@ -39,8 +56,15 @@ pub(crate) struct Scratch {
 }
 
 impl<'a> Montgomery<'a> {
-    /// Prepares an odd modulus above 1.
-    pub(crate) fn new(n: &Integer, limits: &'a Limits) -> Result<Montgomery<'a>> {
+    /// Prepares an odd modulus above 1. The limits count for all the work with it.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// assert!(Montgomery::new(&Integer::from(15), &Limits::none()).is_ok());
+    /// assert!(Montgomery::new(&Integer::from(16), &Limits::none()).is_err());
+    /// ```
+    pub fn new(n: &Integer, limits: &'a Limits) -> Result<Montgomery<'a>> {
         if n.is_even() || n.is_negative() || n.is_one() {
             return Err(Error::invalid(format!("{n} is no odd modulus above 1")));
         }
@@ -62,22 +86,60 @@ impl<'a> Montgomery<'a> {
         })
     }
 
-    pub(crate) fn scratch(&self) -> Scratch {
+    /// Memory for [`Montgomery::mul`] and [`Montgomery::square`].
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// let none = Limits::none();
+    /// let field = Montgomery::new(&Integer::from(15), &none).unwrap();
+    /// let mut x = field.enter(&Integer::from(4)).unwrap();
+    /// field.square(&mut x, &mut field.scratch()).unwrap();
+    /// assert_eq!(field.leave(&x), Ok(Integer::ONE));
+    /// ```
+    #[must_use]
+    pub fn scratch(&self) -> Scratch {
         let size = 2 * self.n.len();
         let more = if matches!(self.inverse, Inverse::Long(_)) { size } else { 0 };
         Scratch { product: vec![0; size], factor: vec![0; more], multiple: vec![0; more] }
     }
 
-    /// `x` in Montgomery's form, for an `x` from 0 to n - 1.
-    pub(crate) fn enter(&self, x: &Integer) -> Result<Vec<u64>> {
+    /// The residue that stands for `x`, which may be any integer.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// let none = Limits::none();
+    /// let field = Montgomery::new(&Integer::from(15), &none).unwrap();
+    /// let x = field.enter(&Integer::from(-1)).unwrap();
+    /// assert_eq!(field.leave(&x), Ok(Integer::from(14)));
+    /// ```
+    pub fn enter(&self, x: &Integer) -> Result<Vec<u64>> {
+        let is_reduced = x.with_digits(|is_negative, digits| {
+            !is_negative && compare(digits, &self.n) == Ordering::Less
+        });
+        if !is_reduced {
+            let n = Integer::from_digits(false, &self.n);
+            return self.enter(&x.div_rem_within(&n, self.limits)?.1);
+        }
         let mut out = Montgomery::digits(x, self.n.len());
         let copy = out.clone();
         self.mul(&mut out, &copy, &self.square, &mut self.scratch())?;
         Ok(out)
     }
 
-    /// The number that stands for `x`.
-    pub(crate) fn leave(&self, x: &[u64]) -> Result<Integer> {
+    /// The number from 0 to n - 1 that a residue stands for.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// let none = Limits::none();
+    /// let field = Montgomery::new(&Integer::from(15), &none).unwrap();
+    /// assert_eq!(field.leave(&field.enter(&Integer::from(22)).unwrap()), Ok(Integer::from(7)));
+    /// assert!(field.leave(&[1, 2]).is_err());
+    /// ```
+    pub fn leave(&self, x: &[u64]) -> Result<Integer> {
+        self.check_sizes(&[x], None)?;
         let mut scratch = self.scratch();
         scratch.product[..x.len()].copy_from_slice(x);
         let mut out = vec![0; x.len()];
@@ -86,23 +148,92 @@ impl<'a> Montgomery<'a> {
     }
 
     /// `out = a * b`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// let none = Limits::none();
+    /// let field = Montgomery::new(&Integer::from(15), &none).unwrap();
+    /// let [a, b] = [4, 7].map(|x| field.enter(&Integer::from(x)).unwrap());
+    /// let mut out = a.clone();
+    /// field.mul(&mut out, &a, &b, &mut field.scratch()).unwrap();
+    /// assert_eq!(field.leave(&out), Ok(Integer::from(13)));
+    /// ```
     #[inline]
-    pub(crate) fn mul(
-        &self,
-        out: &mut [u64],
-        a: &[u64],
-        b: &[u64],
-        scratch: &mut Scratch,
-    ) -> Result<()> {
+    pub fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], scratch: &mut Scratch) -> Result<()> {
+        self.check_sizes(&[out, a, b], Some(scratch))?;
         multiply(&mut scratch.product, a, b, self.limits)?;
         self.reduce(out, scratch)
     }
 
     /// `x = x * x`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// let none = Limits::none();
+    /// let field = Montgomery::new(&Integer::from(15), &none).unwrap();
+    /// let mut x = field.enter(&Integer::from(7)).unwrap();
+    /// field.square(&mut x, &mut field.scratch()).unwrap();
+    /// assert_eq!(field.leave(&x), Ok(Integer::from(4)));
+    /// ```
     #[inline]
-    pub(crate) fn square(&self, x: &mut [u64], scratch: &mut Scratch) -> Result<()> {
+    pub fn square(&self, x: &mut [u64], scratch: &mut Scratch) -> Result<()> {
+        self.check_sizes(&[x], Some(scratch))?;
         square(&mut scratch.product, x, self.limits)?;
         self.reduce(x, scratch)
+    }
+
+    /// `x = x + y`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// let none = Limits::none();
+    /// let field = Montgomery::new(&Integer::from(15), &none).unwrap();
+    /// let [mut x, y] = [9, 8].map(|x| field.enter(&Integer::from(x)).unwrap());
+    /// field.add(&mut x, &y).unwrap();
+    /// assert_eq!(field.leave(&x), Ok(Integer::from(2)));
+    /// ```
+    #[inline]
+    pub fn add(&self, x: &mut [u64], y: &[u64]) -> Result<()> {
+        self.check_sizes(&[x, y], None)?;
+        if add_to(x, y) || compare(x, &self.n) != Ordering::Less {
+            subtract_from(x, &self.n);
+        }
+        Ok(())
+    }
+
+    /// `x = x - y`.
+    ///
+    /// ```
+    /// use sorrel_base::Limits;
+    /// use sorrel_int::{Integer, Montgomery};
+    /// let none = Limits::none();
+    /// let field = Montgomery::new(&Integer::from(15), &none).unwrap();
+    /// let [mut x, y] = [8, 9].map(|x| field.enter(&Integer::from(x)).unwrap());
+    /// field.sub(&mut x, &y).unwrap();
+    /// assert_eq!(field.leave(&x), Ok(Integer::from(14)));
+    /// ```
+    #[inline]
+    pub fn sub(&self, x: &mut [u64], y: &[u64]) -> Result<()> {
+        self.check_sizes(&[x, y], None)?;
+        if subtract_from(x, y) {
+            add_to(x, &self.n);
+        }
+        Ok(())
+    }
+
+    /// Refuses residues and scratch memory of another modulus.
+    #[inline]
+    fn check_sizes(&self, residues: &[&[u64]], scratch: Option<&Scratch>) -> Result<()> {
+        let size = self.n.len();
+        let is_wrong = residues.iter().any(|x| x.len() != size)
+            || scratch.is_some_and(|scratch| scratch.product.len() != 2 * size);
+        if is_wrong {
+            return Err(Error::invalid("a residue or scratch memory of another modulus"));
+        }
+        Ok(())
     }
 
     /// `out = x / R` for the x in `scratch.product`, which is below n * R. Adds multiples of n until the

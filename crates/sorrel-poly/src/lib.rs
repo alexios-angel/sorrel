@@ -20,6 +20,7 @@ mod divide;
 mod gcd;
 mod integers;
 mod points;
+mod rationals;
 mod ring;
 
 pub use divide::PolyDivisor;

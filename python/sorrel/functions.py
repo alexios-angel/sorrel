@@ -233,15 +233,15 @@ def Abs(x: Any) -> Any:
     return call_function("Abs", x)
 
 
-def factorial(n: Any) -> Any:
-    """Give the product of the whole numbers from 1 to n.
+def factorial(n: Any, evaluate: bool = True) -> Any:
+    """Give the product of the whole numbers from 1 to n. With `evaluate=False` it stays as it is.
 
     >>> from sorrel import factorial
     >>> from sorrel.abc import n
-    >>> factorial(20), factorial(n)
-    (2432902008176640000, factorial(n))
+    >>> factorial(20), factorial(n), factorial(2**100, evaluate=False)
+    (2432902008176640000, factorial(n), factorial(1267650600228229401496703205376))
     """
-    return call_function("factorial", n)
+    return call_function("factorial", n, evaluate=evaluate)
 
 
 def binomial(n: Any, k: Any, evaluate: bool = True) -> Any:

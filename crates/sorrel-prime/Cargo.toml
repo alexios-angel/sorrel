@@ -1,0 +1,16 @@
+[package]
+name = "sorrel-prime"
+description = "Primes, primality proofs and the factors of integers, for Sorrel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sorrel-base.workspace = true
+sorrel-int.workspace = true
+sorrel-word.workspace = true
+
+[lints]
+workspace = true

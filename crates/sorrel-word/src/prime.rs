@@ -1,23 +1,75 @@
 //! Which numbers of one word are prime.
 
-use crate::Modulus;
+use crate::{Modulus, Montgomery};
 
-/// The odd primes below 60, one bit each: bit k stands for 2 * k + 1.
-const SMALL: u64 = {
-    let mut bits = 0;
-    let mut n = 3;
-    while n < 60 {
-        let mut d = 3;
-        while n % d != 0 {
-            d += 2;
+/// Odd primes below this are tried as divisors before the test. Each one more costs about a cycle for
+/// the numbers that are left, and spares the test for one in p of them. On random odd numbers of 64
+/// bits, 2048 was faster than 64, 256, 512 and 1024.
+const TRIAL: u64 = 2048;
+
+/// Whether a small number is prime, by trial division. This is for the tables below.
+const fn is_small_prime(n: u64) -> bool {
+    let mut d = 2;
+    while d * d <= n {
+        if n.is_multiple_of(d) {
+            return false;
         }
-        if d == n {
-            bits |= 1 << (n / 2);
+        d += 1;
+    }
+    n >= 2
+}
+
+/// The primes below [`TRIAL`], one bit each.
+const SMALL: [u64; TRIAL as usize / 64] = {
+    let mut bits = [0; TRIAL as usize / 64];
+    let mut n = 0;
+    while n < TRIAL {
+        if is_small_prime(n) {
+            bits[n as usize / 64] |= 1 << (n % 64);
         }
-        n += 2;
+        n += 1;
     }
     bits
 };
+
+const fn count_odd_primes(below: u64) -> usize {
+    let (mut count, mut n) = (0, 3);
+    while n < below {
+        count += is_small_prime(n) as usize;
+        n += 2;
+    }
+    count
+}
+
+/// For each odd prime p below [`TRIAL`], its inverse modulo 2^64 and (2^64 - 1) / p. A word is a
+/// multiple of p if and only if its product with the inverse is at most that quotient (Granlund and
+/// Montgomery, "Division by invariant integers using multiplication", 1994).
+const DIVISORS: [(u64, u64); count_odd_primes(TRIAL)] = {
+    let mut table = [(0, 0); count_odd_primes(TRIAL)];
+    let (mut i, mut p) = (0, 3);
+    while i < table.len() {
+        if is_small_prime(p) {
+            // Newton's method doubles the number of right bits in each step, and p is its own inverse
+            // modulo 8.
+            let mut inverse = p;
+            let mut step = 0;
+            while step < 5 {
+                inverse = inverse.wrapping_mul(2u64.wrapping_sub(p.wrapping_mul(inverse)));
+                step += 1;
+            }
+            table[i] = (inverse, u64::MAX / p);
+            i += 1;
+        }
+        p += 2;
+    }
+    table
+};
+
+/// Whether an odd number has a prime factor below [`TRIAL`].
+#[inline]
+pub(crate) fn has_small_factor(n: u64) -> bool {
+    DIVISORS.iter().any(|&(inverse, most)| n.wrapping_mul(inverse) <= most)
+}
 
 /// Whether `n` is prime. This is a proof, not a guess.
 ///
@@ -31,168 +83,90 @@ const SMALL: u64 = {
 /// ```
 #[must_use]
 pub fn is_prime(n: u64) -> bool {
-    if n < 60 {
-        return n == 2 || (n % 2 == 1 && SMALL >> (n / 2) & 1 == 1);
+    if n < TRIAL {
+        return SMALL[n as usize / 64] >> (n % 64) & 1 == 1;
     }
-    // Two products of small primes find most of the composite numbers.
-    const FIRST: u64 = 3 * 5 * 7 * 11 * 13 * 17 * 19 * 23 * 29 * 31 * 37 * 41 * 43 * 47 * 53;
-    if n.is_multiple_of(2) || shares_a_factor(n, FIRST) {
+    if n.is_multiple_of(2) || has_small_factor(n) {
         return false;
     }
-    n < 59 * 59 || Test::new(n).is_some_and(|test| test.passes_base_two() && test.passes_lucas())
-}
-
-/// Whether two odd numbers have a common factor: Stein's algorithm, which needs no division.
-fn shares_a_factor(n: u64, primes: u64) -> bool {
-    let (mut a, mut b) = (primes, n % primes);
-    if b == 0 {
+    if n < TRIAL * TRIAL {
         return true;
     }
-    b >>= b.trailing_zeros();
-    while a != b {
-        let difference = a.abs_diff(b);
-        b = a.min(b);
-        a = difference >> difference.trailing_zeros();
+    // An odd n always has a form.
+    Montgomery::new(n).is_ok_and(|field| passes_base_two(&field) && passes_lucas(&field))
+}
+
+/// The strong test to base 2 (Miller 1976, Rabin 1980).
+fn passes_base_two(field: &Montgomery) -> bool {
+    let n = field.modulus();
+    let twos = (n - 1).trailing_zeros();
+    let odd = (n - 1) >> twos;
+    let (one, minus_one) = (field.one(), n - field.one());
+    // Powers of two need only squares and doubling.
+    let mut x = one;
+    for place in (0..64 - odd.leading_zeros()).rev() {
+        x = field.mul(x, x);
+        if odd >> place & 1 == 1 {
+            x = field.add(x, x);
+        }
     }
-    a != 1
+    if x == one || x == minus_one {
+        return true;
+    }
+    (1..twos).any(|_| {
+        x = field.mul(x, x);
+        x == minus_one
+    })
 }
 
-/// Arithmetic modulo an odd `n` in Montgomery's form, where each `x` stands for `x / 2^64`.
-/// (Montgomery, "Modular multiplication without trial division", 1985.)
-#[derive(Clone, Copy)]
-pub(crate) struct Test {
-    n: u64,
-    /// The inverse of -n modulo 2^64.
-    inverse: u64,
-    /// What stands for 1.
-    one: u64,
-}
-
-impl Test {
-    pub fn new(n: u64) -> Option<Test> {
-        if n.is_multiple_of(2) || n < 3 {
+/// Selfridge's parameters D and Q = (1 - D) / 4 in Montgomery's form: the first D in 5, -7, 9, -11, ...
+/// that is no square modulo n. A square n has none.
+fn selfridge(field: &Montgomery) -> Option<(u64, u64)> {
+    let n = field.modulus();
+    let (mut size, mut is_negative) = (5u64, false);
+    loop {
+        let sign = if is_negative && n % 4 == 3 { -1 } else { 1 };
+        match (sign * jacobi(size, n), is_negative) {
+            (-1, true) => {
+                return Some((n - field.enter(size), field.enter(size.div_ceil(4))));
+            }
+            (-1, false) => return Some((field.enter(size), n - field.enter(size / 4))),
+            (0, _) if size < n => return None,
+            _ => {}
+        }
+        if size == 21 && is_square(n) {
             return None;
         }
-        // Each step of Newton's method doubles the number of right bits. An odd n is its own inverse
-        // modulo 8.
-        let mut inverse = n;
-        for _ in 0..5 {
-            inverse = inverse.wrapping_mul(2u64.wrapping_sub(n.wrapping_mul(inverse)));
-        }
-        Some(Test { n, inverse: inverse.wrapping_neg(), one: (u64::MAX % n + 1) % n })
+        (size, is_negative) = (size + 2, !is_negative);
     }
+}
 
-    #[inline(always)]
-    fn mul(&self, a: u64, b: u64) -> u64 {
-        let product = u128::from(a) * u128::from(b);
-        let times = (product as u64).wrapping_mul(self.inverse);
-        let cancel = u128::from(times) * u128::from(self.n);
-        // The low halves cancel each other. Only their carry is left, unless both are zero.
-        let (sum, over) = ((product >> 64) as u64)
-            .overflowing_add((cancel >> 64) as u64 + u64::from(product as u64 != 0));
-        if over || sum >= self.n { sum.wrapping_sub(self.n) } else { sum }
-    }
-
-    #[inline(always)]
-    fn add(&self, a: u64, b: u64) -> u64 {
-        let (sum, over) = a.overflowing_add(b);
-        if over || sum >= self.n { sum.wrapping_sub(self.n) } else { sum }
-    }
-
-    #[inline(always)]
-    fn sub(&self, a: u64, b: u64) -> u64 {
-        let (difference, under) = a.overflowing_sub(b);
-        if under { difference.wrapping_add(self.n) } else { difference }
-    }
-
-    /// `x / 2` modulo n.
-    #[inline(always)]
-    fn half(&self, x: u64) -> u64 {
-        (x >> 1) + if x & 1 == 1 { (self.n >> 1) + 1 } else { 0 }
-    }
-
-    /// What stands for a small number.
-    fn small(&self, x: u64) -> u64 {
-        let (mut double, mut sum, mut x) = (self.one, 0, x);
-        while x > 0 {
-            if x & 1 == 1 {
-                sum = self.add(sum, double);
-            }
-            double = self.add(double, double);
-            x >>= 1;
-        }
-        sum
-    }
-
-    /// The strong test to base 2 (Miller 1976, Rabin 1980).
-    fn passes_base_two(&self) -> bool {
-        let twos = (self.n - 1).trailing_zeros();
-        let odd = (self.n - 1) >> twos;
-        let minus_one = self.n - self.one;
-        // Powers of two need only squares and doubling.
-        let mut x = self.one;
-        for bit in (0..64 - odd.leading_zeros()).rev() {
-            x = self.mul(x, x);
-            if odd >> bit & 1 == 1 {
-                x = self.add(x, x);
-            }
-        }
-        if x == self.one || x == minus_one {
-            return true;
-        }
-        (1..twos).any(|_| {
-            x = self.mul(x, x);
-            x == minus_one
-        })
-    }
-
-    /// Selfridge's parameters D and Q = (1 - D) / 4: the first D in 5, -7, 9, -11, ... that is no square
-    /// modulo n. A square n has none.
-    fn selfridge(&self) -> Option<(u64, u64)> {
-        let (mut size, mut is_negative) = (5u64, false);
-        loop {
-            let sign = if is_negative && self.n % 4 == 3 { -1 } else { 1 };
-            match (sign * jacobi(size, self.n), is_negative) {
-                (-1, true) => {
-                    return Some((self.n - self.small(size), self.small(size.div_ceil(4))));
-                }
-                (-1, false) => return Some((self.small(size), self.n - self.small(size / 4))),
-                (0, _) if size < self.n => return None,
-                _ => {}
-            }
-            if size == 21 && is_square(self.n) {
-                return None;
-            }
-            (size, is_negative) = (size + 2, !is_negative);
+/// The strong test with Lucas sequences (Baillie and Wagstaff, "Lucas pseudoprimes", 1980), where P
+/// is 1.
+fn passes_lucas(field: &Montgomery) -> bool {
+    let Some((d, q)) = selfridge(field) else { return false };
+    let n = field.modulus();
+    // The sequences U and V at the odd part of n + 1, one bit after the other.
+    let twos = (!n).trailing_zeros();
+    let odd = (n >> twos) + 1;
+    let (mut u, mut v, mut power) = (field.one(), field.one(), q);
+    for bit in (0..63 - odd.leading_zeros()).rev() {
+        u = field.mul(u, v);
+        v = field.sub(field.mul(v, v), field.add(power, power));
+        power = field.mul(power, power);
+        if odd >> bit & 1 == 1 {
+            (u, v) = (field.half(field.add(u, v)), field.half(field.add(field.mul(d, u), v)));
+            power = field.mul(power, q);
         }
     }
-
-    /// The strong test with Lucas sequences (Baillie and Wagstaff, "Lucas pseudoprimes", 1980), where P
-    /// is 1.
-    fn passes_lucas(&self) -> bool {
-        let Some((d, q)) = self.selfridge() else { return false };
-        // The sequences U and V at the odd part of n + 1, one bit after the other.
-        let twos = (!self.n).trailing_zeros();
-        let odd = (self.n >> twos) + 1;
-        let (mut u, mut v, mut power) = (self.one, self.one, q);
-        for bit in (0..63 - odd.leading_zeros()).rev() {
-            u = self.mul(u, v);
-            v = self.sub(self.mul(v, v), self.add(power, power));
-            power = self.mul(power, power);
-            if odd >> bit & 1 == 1 {
-                (u, v) = (self.half(self.add(u, v)), self.half(self.add(self.mul(d, u), v)));
-                power = self.mul(power, q);
-            }
-        }
-        if u == 0 || v == 0 {
-            return true;
-        }
-        (1..twos).any(|_| {
-            v = self.sub(self.mul(v, v), self.add(power, power));
-            power = self.mul(power, power);
-            v == 0
-        })
+    if u == 0 || v == 0 {
+        return true;
     }
+    (1..twos).any(|_| {
+        v = field.sub(field.mul(v, v), field.add(power, power));
+        power = field.mul(power, power);
+        v == 0
+    })
 }
 
 /// The Jacobi symbol (a / n) for an odd n.
@@ -245,7 +219,8 @@ mod tests {
 
     #[test]
     fn agrees_with_a_sieve() {
-        const LIMIT: usize = 200_000;
+        // Past the square of the last divisor, so that the test itself is checked too.
+        const LIMIT: usize = (TRIAL * TRIAL) as usize + 50_000;
         let mut is_composite = vec![false; LIMIT];
         is_composite[0] = true;
         is_composite[1] = true;
@@ -275,8 +250,9 @@ mod tests {
         for n in pseudoprimes.into_iter().chain(lucas) {
             assert!(!is_prime(n), "{n}");
         }
-        assert!(pseudoprimes.iter().all(|&n| Test::new(n).unwrap().passes_base_two()));
-        assert!(lucas.iter().all(|&n| Test::new(n).unwrap().passes_lucas()));
+        let field = |n: u64| Montgomery::new(n).unwrap();
+        assert!(pseudoprimes.iter().all(|&n| passes_base_two(&field(n))));
+        assert!(lucas.iter().all(|&n| passes_lucas(&field(n))));
         let primes = [
             18_446_744_073_709_551_557,
             18_446_744_073_709_551_533,

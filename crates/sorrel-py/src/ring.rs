@@ -2,7 +2,7 @@
 
 use crate::convert::{Convert, Kind, Numbers, convert, from_sparse, is_same, order_name};
 use crate::element::{Answer, PyElement, whole_argument, with_value, wrap};
-use crate::errors::Failure;
+use crate::errors::{Failure, Unsupported};
 use crate::gpu::PyGpu;
 use crate::integer::read_text;
 use crate::numbers::{read_integer, write_integer};
@@ -436,8 +436,8 @@ fn split_power(q: &Integer, limits: &Limits) -> Result<(Integer, usize)> {
 /// The finite field with `order` elements, or with `order ** degree` elements for a prime `order`.
 ///
 /// The elements of a field with p**k elements are polynomials in the variable `name`, modulo a polynomial
-/// of degree k that Sorrel finds, or that is given as `modulus`. Whether a number above 2**64 is a prime
-/// can't be proved yet. `check=False` takes your word for it.
+/// of degree k that Sorrel finds, or that is given as `modulus`. A number above 2**64 is proven prime as
+/// far as the factors of p - 1 reach, and `check=False` takes your word for it instead.
 ///
 /// >>> from sorrel import GF
 /// >>> a = GF(9).gen()
@@ -469,14 +469,27 @@ pub fn finite_field(
         };
     }
     if check {
-        let what =
-            format!("proving that {p} is a prime. GF({p}, check=False) takes your word for it");
-        return Err(Failure(Error::unsupported(what)).into());
+        prove_prime(py, &p)?;
     }
     let base = LongPrimeField::trusting(p).map_err(Failure)?;
     match degree {
         1 => Ok(PyRing(Listed::any(Arc::new(base)))),
         _ => Ok(PyRing(Listed::any(Arc::new(extension(py, base, degree, name, modulus)?)))),
+    }
+}
+
+/// A long number is proven prime before it can be the order of a field, or the call is refused.
+fn prove_prime(py: Python<'_>, p: &Integer) -> PyResult<()> {
+    let found = run(py, Limits::none(), |limits| sorrel_prime::is_prime(p, limits));
+    match found {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Failure(Error::invalid(format!("{p} is not a prime"))).into()),
+        Err(error) if error.is_instance_of::<Unsupported>(py) => {
+            let what =
+                format!("proving that {p} is a prime. GF({p}, check=False) takes your word for it");
+            Err(Failure(Error::unsupported(what)).into())
+        }
+        Err(error) => Err(error),
     }
 }
 
