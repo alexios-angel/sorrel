@@ -56,7 +56,11 @@ def test_factors_of_the_numbers_at_the_edges():
     assert sorrel.factorint(10000000001, limit=200) == {101: 1, 99009901: 1}
     assert sorrel.primefactors(-5) == [5]
     assert sorrel.primefactors(10000000001, limit=300) == [101]
-    assert ZZ(5040).factor() == {2: 4, 3: 2, 5: 1, 7: 1}
+    assert ZZ(5040).factors() == {2: 4, 3: 2, 5: 1, 7: 1}
+    # As in SymPy, factor is the one of formulas, also for one that comes out as a number.
+    x = sorrel.symbols("x")
+    assert (x**2 - 1).subs(x, 3).factor() == 8
+    assert sorrel.factor(5040) == sorrel.sqf(5040) == 5040
 
 
 def test_an_answer_that_is_only_probably_right_says_so():

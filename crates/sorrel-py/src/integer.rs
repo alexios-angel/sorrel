@@ -113,22 +113,15 @@ impl PyInteger {
 
     /// The primes of this number with their exponents, ascending, as `factorint` gives them.
     ///
-    /// >>> from sorrel import ZZ
-    /// >>> ZZ(5040).factor()
-    /// {2: 4, 3: 2, 5: 1, 7: 1}
-    #[pyo3(signature = (**limits))]
-    fn factor<'py>(own: &Bound<'py, Self>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
-        crate::primes::factorint(own.as_any(), None, false, None, true, limits)
-    }
-
-    /// The same as `factor`, by the name that SymPy gives it.
+    /// The name is SymPy's. `factor` is the one of expressions, as in SymPy, and leaves a number as
+    /// it is, so that a formula that comes out as a number still answers as a formula.
     ///
     /// >>> from sorrel import ZZ
-    /// >>> ZZ(45).factors()
-    /// {3: 2, 5: 1}
+    /// >>> ZZ(5040).factors(), ZZ(5040).factor()
+    /// ({2: 4, 3: 2, 5: 1, 7: 1}, 5040)
     #[pyo3(signature = (**limits))]
     fn factors<'py>(own: &Bound<'py, Self>, limits: Option<&Bound<'py, PyDict>>) -> Answer<'py> {
-        Self::factor(own, limits)
+        crate::primes::factorint(own.as_any(), None, false, None, true, limits)
     }
 
     /// Whether this is the square of an integer.
