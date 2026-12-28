@@ -148,8 +148,8 @@ def test_windows(memory: str, name: str) -> Outcome:
 
 
 def compile_only(memory: str, name: str) -> Outcome:
-    """See that the compiler accepts everything, the tests included."""
-    cargo = ["cargo", "check", "--locked", "--workspace", "--tests", f"--target={name}"]
+    """See that the compiler accepts everything, the tests and the half for Python included."""
+    cargo = ["cargo", "check", "--locked", "--workspace", "--all-targets", f"--target={name}"]
     code = in_container(name, memory, cargo)[1]
     return "nothing", ["it does not compile"] if code else []
 
