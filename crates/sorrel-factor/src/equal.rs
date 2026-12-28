@@ -47,7 +47,11 @@ fn split<F: FiniteField>(
 ) -> Result<[Poly<F>; 2]> {
     let divisor = PolyDivisor::new(ring, f, 2 * f.len(), limits)?;
     let size = ring.base().size();
-    let frobenius = divisor.power(ring, &ring.generator(), &size, limits)?;
+    // For d = 1 the trace is a itself, and x^q isn't needed.
+    let frobenius = match d {
+        1 => Vec::new(),
+        _ => divisor.power(ring, &ring.generator(), &size, limits)?,
+    };
     loop {
         limits.check()?;
         let a = random_poly(ring, f.len() - 1, d, random);
