@@ -128,6 +128,9 @@ def test_the_other_numbers_of_number_theory():
     assert sorrel.perfect_power(16) == (2, 4)
     assert sorrel.perfect_power(16, big=False) == (4, 2)
     assert sorrel.perfect_power(5) is False
+    assert sorrel.perfect_power(Fraction(-27, 8)) == (Fraction(-3, 2), 3)
+    assert sorrel.perfect_power(Fraction(1, 16), big=False) == (Fraction(1, 4), 2)
+    assert sorrel.perfect_power(Fraction(4, 27)) is False
     assert sorrel.multiplicity(3, Fraction(1, 9)) == -2
     assert [sorrel.multiplicity(5, n) for n in [8, 5, 25, 125, 250]] == [0, 1, 2, 3, 3]
     assert sorrel.npartitions(25) == 1958

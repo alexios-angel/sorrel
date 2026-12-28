@@ -1,5 +1,6 @@
 //! Primes and the factors of integers, with the names that SymPy gives them.
 
+use crate::congruences::write_rational;
 use crate::element::{Answer, whole_argument};
 use crate::errors::Failure;
 use crate::numbers::write_integer;
@@ -8,7 +9,7 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
 use sorrel_base::{Error, Limits, Result};
-use sorrel_int::Integer;
+use sorrel_int::{Fraction, Integer};
 use sorrel_prime::{Primality, Primes};
 
 /// An answer that is right only as long as a number that no test could prove prime really is one.
@@ -578,6 +579,12 @@ pub fn mobius<'py>(n: &Bound<'py, PyAny>, limits: Option<&Bound<'py, PyDict>>) -
 /// ((2, 4), (4, 2), (-2, 3))
 /// >>> perfect_power(5), perfect_power(3 ** 8, [9])
 /// (False, False)
+///
+/// A fraction is a power when both its parts are, with a common exponent, as in SymPy.
+///
+/// >>> from fractions import Fraction
+/// >>> perfect_power(Fraction(-27, 8)), perfect_power(Fraction(4, 27))
+/// ((QQ(-3, 2), 3), False)
 #[pyfunction]
 #[pyo3(signature = (n, candidates=None, big=true, factor=true, **limits))]
 pub fn perfect_power<'py>(
@@ -588,16 +595,70 @@ pub fn perfect_power<'py>(
     limits: Option<&Bound<'py, PyDict>>,
 ) -> Answer<'py> {
     let _ = factor;
-    let (py, n) = (n.py(), whole_argument(n)?);
-    let limits = read_limits(limits)?;
-    let found = match candidates {
-        Some(degrees) => run(py, limits, |limits| among(&n, &degrees, big, limits))?,
-        None => run(py, limits, |limits| largest_or_smallest(&n, big, limits))?,
+    let (py, (above, below)) = (n.py(), fraction_parts(n)?);
+    let degrees = candidates.as_deref();
+    let found = run(py, read_limits(limits)?, |limits| match below.is_one() {
+        true => {
+            Ok(power_of_whole(&above, degrees, big, limits)?.map(|(b, e)| (b, Integer::ONE, e)))
+        }
+        false => power_of_fraction((&above, &below), degrees, big, limits),
+    })?;
+    match found {
+        None => truth(py, false),
+        Some((base, under, degree)) if under.is_one() => {
+            Ok((write_integer(py, &base)?, degree).into_pyobject(py)?.into_any())
+        }
+        Some((base, under, degree)) => {
+            let base = write_rational(py, Fraction::new(base, under).map_err(Failure)?)?;
+            Ok((base, degree).into_pyobject(py)?.into_any())
+        }
+    }
+}
+
+/// The power of a whole number, among the exponents that are allowed, if they are given.
+fn power_of_whole(
+    n: &Integer,
+    degrees: Option<&[u64]>,
+    big: bool,
+    limits: &Limits,
+) -> Result<Option<(Integer, u64)>> {
+    match degrees {
+        Some(degrees) => among(n, degrees, big, limits),
+        None => largest_or_smallest(n, big, limits),
+    }
+}
+
+/// The power of a fraction in lowest terms: the parts of the base and the exponent. Its parts are
+/// powers with the same exponent, so that exponent divides the largest exponents of both.
+fn power_of_fraction(
+    (above, below): (&Integer, &Integer),
+    degrees: Option<&[u64]>,
+    big: bool,
+    limits: &Limits,
+) -> Result<Option<(Integer, Integer, u64)>> {
+    if above.is_one() {
+        let found = power_of_whole(below, degrees, big, limits)?;
+        return Ok(found.map(|(base, degree)| (Integer::ONE, base, degree)));
+    }
+    let parts =
+        (sorrel_prime::perfect_power(above, limits)?, sorrel_prime::perfect_power(below, limits)?);
+    let (Some((top, high)), Some((bottom, low))) = parts else { return Ok(None) };
+    let common = gcd_of_words(high, low);
+    let degree = match degrees {
+        Some(degrees) => {
+            let fits = degrees.iter().copied().filter(|&d| d > 1 && common.is_multiple_of(d));
+            if big { fits.max() } else { fits.min() }
+        }
+        None if common == 1 => None,
+        None if big => Some(common),
+        None => sorrel_prime::factor_word(common)?.first().map(|&(p, _)| p),
     };
-    let Some((base, degree)) = found else {
-        return truth(py, false);
-    };
-    Ok((write_integer(py, &base)?, degree).into_pyobject(py)?.into_any())
+    Ok(degree.map(|d| (top.power(high / d), bottom.power(low / d), d)))
+}
+
+/// The greatest common divisor of two words, by Euclid's algorithm.
+fn gcd_of_words(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd_of_words(b, a % b) }
 }
 
 /// The power with the largest or the smallest exponent among the degrees that are allowed.

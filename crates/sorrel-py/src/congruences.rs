@@ -15,7 +15,7 @@ use sorrel_ring::QQ;
 use std::sync::Arc;
 
 /// A fraction as one of Sorrel's own numbers, which prints as 1/2.
-fn write_rational<'py>(py: Python<'py>, x: Fraction) -> Answer<'py> {
+pub(crate) fn write_rational<'py>(py: Python<'py>, x: Fraction) -> Answer<'py> {
     wrap(py, Listed::keep(Element { ring: Arc::new(QQ), value: x }))
 }
 
