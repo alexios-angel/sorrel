@@ -7,6 +7,32 @@ use sorrel_base::{Error, Limits, Result};
 /// compared to a product in a ring that has no version of its own.
 const KARATSUBA: usize = 24;
 
+/// The value of a polynomial at a point, by Horner's method.
+///
+/// ```
+/// use sorrel_base::Limits;
+/// use sorrel_ring::{PrimeField, lists};
+/// let field = PrimeField::new(7).unwrap();
+/// assert_eq!(lists::value(&field, &[1, 0, 1], &2, &Limits::none()), Ok(5));
+/// ```
+pub fn value<R: Ring>(
+    ring: &R,
+    f: &[R::Element],
+    at: &R::Element,
+    limits: &Limits,
+) -> Result<R::Element> {
+    let mut sum = ring.zero();
+    for block in f.rchunks(1024) {
+        limits.check()?;
+        for c in block.iter().rev() {
+            let mut next = c.clone();
+            ring.add_product(&mut next, &sum, at);
+            sum = next;
+        }
+    }
+    Ok(sum)
+}
+
 /// The product of two polynomials, see [`Ring::mul_polys`].
 ///
 /// Karatsuba and Ofman, "Multiplication of many-digit numbers by automatic computers", 1962.

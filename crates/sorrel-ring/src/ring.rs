@@ -176,6 +176,17 @@ pub trait Ring: Clone + PartialEq + Debug + Send + Sync + 'static {
         lists::mul_polys(self, a, b, limits)
     }
 
+    /// The values of a polynomial at some points. This one is best for a few points, or when numbers don't
+    /// get longer.
+    fn values(
+        &self,
+        f: &[Self::Element],
+        points: &[Self::Element],
+        limits: &Limits,
+    ) -> Result<Vec<Self::Element>> {
+        points.iter().map(|x| lists::value(self, f, x, limits)).collect()
+    }
+
     /// The product of a matrix with `shape[0]` rows and `shape[1]` columns, and one with `shape[1]` rows
     /// and `shape[2]` columns. Both are given row by row.
     fn mul_matrices(

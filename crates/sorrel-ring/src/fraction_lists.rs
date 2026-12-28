@@ -45,6 +45,20 @@ pub(crate) fn mul_polys(a: &[Fraction], b: &[Fraction], limits: &Limits) -> Resu
     Ok(product.into_iter().map(|x| over(x, &below)).collect())
 }
 
+/// The values of a polynomial. Only the last step for each point has to reduce a fraction.
+pub(crate) fn values(
+    f: &[Fraction],
+    points: &[Fraction],
+    limits: &Limits,
+) -> Result<Vec<Fraction>> {
+    let (f, below) = common_denominator(f);
+    let value = |x: &Fraction| {
+        let (sum, power) = integer_lists::value(&f, [x.numerator(), x.denominator()], limits)?;
+        Ok(over(sum, &(&below * power)))
+    };
+    points.iter().map(value).collect()
+}
+
 /// Each row of `a` and each column of `b` gets a denominator of its own, which keeps the numbers short.
 pub(crate) fn mul_matrices(
     shape: [usize; 3],

@@ -94,8 +94,20 @@ fn check_lists<R: Ring>(ring: &R, elements: &[R::Element]) -> Result<(), String>
     };
     let all: Vec<_> = elements.iter().collect();
     law(ring.dot(elements, &turned) == dot(elements, &turned), "the dot product", &all)?;
-    for count in 0..=elements.len() {
-        let (a, b) = (&elements[..count], &turned[..elements.len().min(2 * count)]);
+    let count = elements.len().min(5);
+    let values = ring.values(&elements[..count], elements, &Limits::none());
+    for (x, value) in elements.iter().zip(values.map_err(|error| error.to_string())?) {
+        let powers = (0..count).map(|i| ring.power(x, i as u64)).collect::<Vec<_>>();
+        law(value == dot(&elements[..count], &powers), "the value of a polynomial", &[x])?;
+    }
+    check_products(ring, elements, &turned)?;
+    check_matrices(ring, elements, &turned)
+}
+
+fn check_products<R: Ring>(ring: &R, a: &[R::Element], b: &[R::Element]) -> Result<(), String> {
+    let all: Vec<_> = a.iter().collect();
+    for count in 0..=a.len() {
+        let (a, b) = (&a[..count], &b[..b.len().min(2 * count)]);
         let product = ring.mul_polys(a, b, &Limits::none()).map_err(|error| error.to_string())?;
         for place in 0..product.len() {
             let terms = (0..=place).filter(|&i| i < a.len() && place - i < b.len());
@@ -109,7 +121,7 @@ fn check_lists<R: Ring>(ring: &R, elements: &[R::Element]) -> Result<(), String>
             &all,
         )?;
     }
-    check_matrices(ring, elements, &turned)
+    Ok(())
 }
 
 fn check_matrices<R: Ring>(ring: &R, a: &[R::Element], b: &[R::Element]) -> Result<(), String> {

@@ -105,12 +105,17 @@ impl<R: Ring> PolyRing<R> {
         points: &[R::Element],
         limits: &Limits,
     ) -> Result<Poly<R>> {
-        if points.len() <= FEW || f.len() <= FEW {
-            return points.iter().map(|x| limits.check().map(|()| self.value(f, x))).collect();
+        // Where the numbers of a ring get longer, those in the remainders would be longest of all.
+        let base = self.base();
+        if points.len() <= FEW || f.len() <= FEW || base.size().is_zero() {
+            return base.values(f, points, limits);
         }
         let rests = Tree::new(self, points, limits)?.remainders(self, f, limits)?;
-        let groups = points.chunks(FEW).zip(&rests);
-        Ok(groups.flat_map(|(group, f)| group.iter().map(|x| self.value(f, x))).collect())
+        let mut out = Vec::with_capacity(points.len());
+        for (group, f) in points.chunks(FEW).zip(&rests) {
+            out.append(&mut base.values(f, group, limits)?);
+        }
+        Ok(out)
     }
 }
 

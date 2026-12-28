@@ -86,6 +86,9 @@ impl Ring for Integers {
     fn mul_polys(&self, a: &[Integer], b: &[Integer], limits: &Limits) -> Result<Vec<Integer>> {
         integer_lists::mul_polys(a, b, limits)
     }
+    fn values(&self, f: &[Integer], points: &[Integer], limits: &Limits) -> Result<Vec<Integer>> {
+        points.iter().map(|x| Ok(integer_lists::value(f, [x, &Integer::ONE], limits)?.0)).collect()
+    }
     fn mul_matrices(
         &self,
         shape: [usize; 3],
@@ -164,6 +167,14 @@ impl Ring for Rationals {
     }
     fn mul_polys(&self, a: &[Fraction], b: &[Fraction], limits: &Limits) -> Result<Vec<Fraction>> {
         fraction_lists::mul_polys(a, b, limits)
+    }
+    fn values(
+        &self,
+        f: &[Fraction],
+        points: &[Fraction],
+        limits: &Limits,
+    ) -> Result<Vec<Fraction>> {
+        fraction_lists::values(f, points, limits)
     }
     fn mul_matrices(
         &self,

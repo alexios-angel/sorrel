@@ -3,7 +3,8 @@
 use sorrel_base::{Limits, Random};
 use sorrel_int::{Fraction, Integer};
 use sorrel_ring::{
-    EuclideanDomain, LongPrimeField, LongResiduesModN, PrimeField, QQ, ResiduesModN, Ring, ZZ, laws,
+    EuclideanDomain, LongPrimeField, LongResiduesModN, PrimeField, QQ, ResiduesModN, Ring, ZZ,
+    laws, lists,
 };
 
 /// Numbers of all sizes up to so many digits, and both signs.
@@ -88,6 +89,24 @@ fn long_polynomials() {
             list.iter().enumerate().map(|pair| fraction(pair).unwrap()).collect::<Vec<_>>()
         };
         check_long_products(&QQ, &into(&a), &into(&b));
+    }
+}
+
+#[test]
+fn values_of_long_polynomials() {
+    let numbers = integers(9, 80, 2);
+    for count in [0, 1, 2, 15, 16, 17, 31, 32, 33, 47, 63, 64, 65, 79] {
+        let f = &numbers[..count];
+        let points = [0, 1, -1, 3, -70].map(Integer::from);
+        for (x, value) in points.iter().zip(ZZ.values(f, &points, &Limits::none()).unwrap()) {
+            assert_eq!(Ok(value), lists::value(&ZZ, f, x, &Limits::none()), "{count} at {x}");
+        }
+        let fraction = |(n, d): (&Integer, i64)| Fraction::new(n.clone(), d % 9 + 1).unwrap();
+        let f: Vec<_> = f.iter().zip(1..).map(fraction).collect();
+        let points = [(0, 1), (5, 1), (-7, 3), (1, 12)].map(|(a, b)| Fraction::new(a, b).unwrap());
+        for (x, value) in points.iter().zip(QQ.values(&f, &points, &Limits::none()).unwrap()) {
+            assert_eq!(Ok(value), lists::value(&QQ, &f, x, &Limits::none()), "{count} at {x}");
+        }
     }
 }
 

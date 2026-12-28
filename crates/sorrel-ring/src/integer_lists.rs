@@ -72,6 +72,53 @@ fn by_columns<T: Clone, S>(
     Ok(out)
 }
 
+/// Two numbers whose quotient is the value of a polynomial at p / q. The second one is a power of q.
+///
+/// Horner's method would multiply a long number by a short one in every step. This one does so only in
+/// short blocks, and then joins two of them at a time, so that long numbers meet long ones.
+pub(crate) fn value(
+    f: &[Integer],
+    [p, q]: [&Integer; 2],
+    limits: &Limits,
+) -> Result<(Integer, Integer)> {
+    let levels = (f.len() / 16).checked_ilog2().unwrap_or(0);
+    let size = f.len().div_ceil(1 << levels).max(1);
+    let mut parts: Vec<Integer> =
+        f.chunks(size).map(|block| block_value(block, [p, q], size)).collect();
+    let mut below = q.power_within(size as u64 - 1, limits)?;
+    let mut powers = [p.power_within(size as u64, limits)?, q.power_within(size as u64, limits)?];
+    while parts.len() > 1 {
+        let join = |pair: &[Integer]| {
+            let low = pair[0].multiply(&powers[1], limits)?;
+            Ok(match pair.get(1) {
+                Some(high) => low + high.multiply(&powers[0], limits)?,
+                None => low,
+            })
+        };
+        parts = parts.chunks(2).map(join).collect::<Result<_>>()?;
+        below = below.multiply(&powers[1], limits)?;
+        if parts.len() > 1 {
+            powers = [powers[0].power_within(2, limits)?, powers[1].power_within(2, limits)?];
+        }
+    }
+    Ok((parts.pop().unwrap_or(Integer::ZERO), below))
+}
+
+/// The sum of all `f[i] * p^i * q^(size - 1 - i)`.
+fn block_value(f: &[Integer], [p, q]: [&Integer; 2], size: usize) -> Integer {
+    let mut power = q.power((size - f.len()) as u64);
+    let mut sum = Integer::ZERO;
+    for c in f.iter().rev() {
+        let mut next = c * &power;
+        next.add_product(&sum, p);
+        sum = next;
+        if !q.is_one() {
+            power *= q;
+        }
+    }
+    sum
+}
+
 /// The value of a polynomial at 2^width. So many products become a single one (Kronecker, 1882).
 fn pack(list: &[Integer], width: usize) -> Integer {
     let digits = (list.len() * width).div_ceil(64) + 1;

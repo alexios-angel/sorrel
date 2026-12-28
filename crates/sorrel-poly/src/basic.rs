@@ -1,7 +1,7 @@
 //! Derivatives, contents, and other small things.
 
 use crate::ring::{Poly, PolyRing};
-use sorrel_base::{Limits, Result};
+use sorrel_base::{Limits, Result, unlimited};
 use sorrel_int::Integer;
 use sorrel_ring::{Field, Integers, Ring, ZZ};
 
@@ -41,7 +41,7 @@ impl<R: Ring> PolyRing<R> {
         out
     }
 
-    /// The value at a point, by Horner's method.
+    /// The value at a point.
     ///
     /// ```
     /// use sorrel_int::Integer;
@@ -52,12 +52,8 @@ impl<R: Ring> PolyRing<R> {
     /// assert_eq!(ring.value(&f, &Integer::from(3)), Integer::from(10));
     /// ```
     pub fn value(&self, f: &[R::Element], at: &R::Element) -> R::Element {
-        let base = self.base();
-        f.iter().rev().fold(base.zero(), |sum, c| {
-            let mut next = c.clone();
-            base.add_product(&mut next, &sum, at);
-            next
-        })
+        let values = unlimited(self.base().values(f, std::slice::from_ref(at), &Limits::none()));
+        values.into_iter().next().unwrap_or_else(|| self.base().zero())
     }
 
     /// `f(g)`.
