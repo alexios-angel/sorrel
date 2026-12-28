@@ -10,7 +10,7 @@ use sorrel_ring::{Integers, ZZ};
 const NONE: Limits = Limits::none();
 
 pub fn answer(question: &mut Question, run: &mut Run) -> bool {
-    if !["mpoly_mul", "mpoly_divide"].contains(&question.operation.as_str()) {
+    if !["mpoly_mul", "mpoly_divide", "mpoly_gcd"].contains(&question.operation.as_str()) {
         return false;
     }
     let variables = question.words(0)[0];
@@ -24,6 +24,7 @@ pub fn answer(question: &mut Question, run: &mut Run) -> bool {
     let mut c = None;
     match question.operation.as_str() {
         "mpoly_mul" => run.time(|| c = Some(ring.multiply(&a, &b, &NONE).unwrap())),
+        "mpoly_gcd" => run.time(|| c = Some(ring.gcd(&a, &b, &NONE).unwrap())),
         _ => run.time(|| c = Some(ring.divide_exactly(&a, &b, &NONE).unwrap())),
     }
     put_terms(run, &ring, &c.unwrap());

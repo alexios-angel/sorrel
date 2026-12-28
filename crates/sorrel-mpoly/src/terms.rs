@@ -75,14 +75,8 @@ impl<R: Ring> MPolyRing<R> {
         f: &MPoly<R::Element>,
         i: usize,
     ) -> Result<Vec<(u64, MPoly<R::Element>)>> {
-        let unit = self.variable_in(f, i)?;
-        let mut parts = BTreeMap::new();
-        for ((exponents, c), monomial) in self.terms(f).zip(f.monomials.chunks_exact(f.words)) {
-            let part = parts.entry(exponents[i]).or_insert_with(|| MPoly::with_room(f.words, 0));
-            part.monomials.extend(monomial.iter().zip(&unit).map(|(m, x)| m - x * exponents[i]));
-            part.coefficients.push(c.clone());
-        }
-        Ok(parts.into_iter().rev().map(|(e, part)| (e, self.narrow(part))).collect())
+        self.variable_in(f, i)?;
+        Ok(self.group(f, |exponents| exponents[i], &[i])?.into_iter().rev().collect())
     }
 
     /// The sums of all terms with the same total degree, from the highest degree down.
@@ -97,12 +91,46 @@ impl<R: Ring> MPolyRing<R> {
     /// assert_eq!(text, [(2, "x*y + y**2".to_string()), (1, "x".to_string())]);
     /// ```
     pub fn homogeneous_parts(&self, f: &MPoly<R::Element>) -> Vec<(u64, MPoly<R::Element>)> {
+        // No variable is taken out, so none can be missing.
+        let parts = self.group(f, total, &[]).unwrap_or_default();
+        parts.into_iter().rev().collect()
+    }
+
+    /// The sums of all terms with the same key, without these variables, which the key has to tell.
+    pub(crate) fn group<K: Ord>(
+        &self,
+        f: &MPoly<R::Element>,
+        key: impl Fn(&[u64]) -> K,
+        variables: &[usize],
+    ) -> Result<BTreeMap<K, MPoly<R::Element>>> {
+        let units = variables.iter().map(|&i| Ok((i, self.variable_in(f, i)?)));
+        let units = units.collect::<Result<Vec<_>>>()?;
         let mut parts = BTreeMap::new();
         for ((exponents, c), monomial) in self.terms(f).zip(f.monomials.chunks_exact(f.words)) {
-            let part = parts.entry(total(&exponents));
-            part.or_insert_with(|| MPoly::with_room(f.words, 0)).push(monomial, c.clone());
+            let part = parts.entry(key(&exponents));
+            let part = part.or_insert_with(|| MPoly::with_room(f.words, 0));
+            // Dividing terms by the same monomial leaves them in order.
+            part.push(monomial, c.clone());
+            let start = part.monomials.len() - f.words;
+            for (i, unit) in &units {
+                let words = part.monomials[start..].iter_mut().zip(unit);
+                words.for_each(|(word, x)| *word -= x * exponents[*i]);
+            }
         }
-        parts.into_iter().rev().map(|(degree, part)| (degree, self.narrow(part))).collect()
+        Ok(parts.into_iter().map(|(key, part)| (key, self.narrow(part))).collect())
+    }
+
+    /// The exponents of all terms, one term after the other. Without variables there is one zero for each
+    /// term.
+    pub(crate) fn rows(&self, f: &MPoly<R::Element>) -> Vec<u64> {
+        let packing = self.packing_of(f);
+        let mut rows = vec![0; f.len() * self.fields()];
+        let monomials = f.monomials.chunks_exact(f.words);
+        for (row, monomial) in rows.chunks_exact_mut(self.fields()).zip(monomials) {
+            packing.unpack(monomial, row);
+            self.order().to_exponents(row);
+        }
+        rows
     }
 
     /// The same polynomial in this ring, which may have other variables, another order, and other
