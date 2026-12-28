@@ -4,7 +4,7 @@ use crate::question::Question;
 use crate::run::Run;
 use sorrel_base::Limits;
 use sorrel_int::Integer;
-use sorrel_prime::{Primes, factor_word, next_probable_prime};
+use sorrel_prime::{Primes, factor, factor_word, next_probable_prime};
 use sorrel_word::is_prime;
 use std::hint::black_box;
 
@@ -14,6 +14,7 @@ pub fn answer(question: &mut Question, run: &mut Run) -> bool {
         "next_probable_prime" => next(question, run),
         "primes_below" => below(question, run),
         "factor_words" => factor_words(question, run),
+        "int_factor" => factor_integer(question, run),
         _ => return false,
     }
     true
@@ -51,5 +52,15 @@ fn factor_words(question: &mut Question, run: &mut Run) {
     for (p, e) in factors.iter().flatten() {
         run.put_number(*p);
         run.end_part(u64::from(*e));
+    }
+}
+
+fn factor_integer(question: &mut Question, run: &mut Run) {
+    let a = question.integer(0);
+    let mut factors = Vec::new();
+    run.time(|| factors = factor(black_box(&a), &Limits::none()).unwrap());
+    for (prime, exponent) in &factors {
+        run.put_integer(prime);
+        run.end_part(*exponent);
     }
 }
