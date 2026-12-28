@@ -1,0 +1,19 @@
+[package]
+name = "sorrel-mpoly"
+description = "Polynomials in several variables for Sorrel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sorrel-base.workspace = true
+sorrel-finite.workspace = true
+sorrel-int.workspace = true
+sorrel-poly.workspace = true
+sorrel-ring.workspace = true
+sorrel-word.workspace = true
+
+[lints]
+workspace = true

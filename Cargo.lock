@@ -180,6 +180,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sorrel-mpoly"
+version = "0.1.0"
+dependencies = [
+ "sorrel-base",
+ "sorrel-finite",
+ "sorrel-int",
+ "sorrel-poly",
+ "sorrel-ring",
+ "sorrel-word",
+]
+
+[[package]]
 name = "sorrel-poly"
 version = "0.1.0"
 dependencies = [
