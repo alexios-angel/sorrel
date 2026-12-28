@@ -9,15 +9,23 @@
 #![forbid(unsafe_code)]
 
 mod count;
+mod factor;
+mod powers;
 mod primality;
+mod proof;
+mod roots;
 mod sieve;
+mod siqs;
 mod strong;
 mod word;
 
 pub use count::{nth_prime, prime_count};
+pub use factor::{factor, factor_probable};
+pub use powers::{multiplicity, perfect_power};
 pub use primality::{
     Primality, next_prime_word, next_probable_prime, previous_prime_word, primality,
     probable_primality,
 };
+pub use proof::is_prime;
 pub use sieve::Primes;
 pub use word::factor_word;
