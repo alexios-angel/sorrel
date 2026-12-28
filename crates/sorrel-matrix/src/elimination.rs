@@ -4,7 +4,7 @@
 //! (Jeannerod, Pernet and Storjohann, "Rank-profile revealing Gaussian elimination and the CUP matrix
 //! decomposition", Journal of Symbolic Computation 56, 2013).
 
-use crate::entries::Echelon;
+use crate::entries::{Echelon, no_inverse};
 use crate::matrices::others;
 use crate::{Matrices, Matrix};
 use sorrel_base::{Error, Limits, Result};
@@ -210,7 +210,7 @@ impl<'a, F: Field> Elimination<'a, F> {
 }
 
 /// The determinant of a square matrix.
-pub(crate) fn determinant<F: Field>(
+pub fn determinant<F: Field>(
     field: &F,
     a: Matrix<F::Element>,
     limits: &Limits,
@@ -222,7 +222,7 @@ pub(crate) fn determinant<F: Field>(
 }
 
 /// The reduced echelon form.
-pub(crate) fn echelon<F: Field>(
+pub fn echelon<F: Field>(
     field: &F,
     a: &Matrix<F::Element>,
     limits: &Limits,
@@ -252,7 +252,7 @@ pub(crate) fn many_solutions() -> Error {
 }
 
 /// The only x with a * x = b.
-pub(crate) fn solve<F: Field>(
+pub fn solve<F: Field>(
     field: &F,
     a: &Matrix<F::Element>,
     b: &Matrix<F::Element>,
@@ -271,6 +271,23 @@ pub(crate) fn solve<F: Field>(
         return Err(many_solutions());
     }
     Matrix::new(size, b.columns(), elimination.solutions(&right)?)
+}
+
+/// The inverse of a square matrix.
+pub fn inverse<F: Field>(
+    field: &F,
+    a: &Matrix<F::Element>,
+    limits: &Limits,
+) -> Result<Matrix<F::Element>> {
+    let identity = Matrices::new(field.clone()).identity(a.rows())?;
+    solve(field, a, &identity, limits).map_err(no_inverse)
+}
+
+/// The number of independent rows.
+pub fn rank<F: Field>(field: &F, a: &Matrix<F::Element>, limits: &Limits) -> Result<usize> {
+    let mut elimination = Elimination::new(field, a.clone(), limits);
+    elimination.reduce(0..a.columns())?;
+    Ok(elimination.pivots.len())
 }
 
 /// The inverse of a matrix, and its determinant.
@@ -296,7 +313,7 @@ pub(crate) fn inverse_and_determinant<F: Field>(
 
 /// The characteristic polynomial from the constant coefficient on (Cohen, "A Course in Computational
 /// Algebraic Number Theory", algorithm 2.2.9).
-pub(crate) fn charpoly<F: Field>(
+pub fn charpoly<F: Field>(
     field: &F,
     a: &Matrix<F::Element>,
     limits: &Limits,

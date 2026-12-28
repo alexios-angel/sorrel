@@ -12,7 +12,8 @@
 //! ```
 #![forbid(unsafe_code)]
 
-mod elimination;
+#[doc(hidden)]
+pub mod elimination;
 mod entries;
 mod fractions;
 mod general;

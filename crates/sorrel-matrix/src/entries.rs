@@ -1,7 +1,6 @@
 //! Which algorithm is used for which ring.
 
-use crate::elimination::Elimination;
-use crate::{Matrices, Matrix, elimination, fractions, general, integers};
+use crate::{Matrices, Matrix, fractions, general, integers};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{ExtensionField, PolyResiduesModF, SmallField};
 use sorrel_int::{Fraction, Integer};
@@ -84,51 +83,54 @@ impl Entries for LongResiduesModN {}
 impl<F: Field + Coefficients> Entries for PolyResiduesModF<F> {}
 impl<R: Ring> Entries for PolyRing<R> {}
 
-/// Fields in which every element takes the same room.
+/// Lets a field reduce matrices by elimination, which is best when every element takes the same room.
+/// Another crate can do this for a field of its own, if it uses `sorrel-base` too:
+///
+/// ```ignore
+/// sorrel_matrix::by_elimination!([] MyField);
+/// ```
+#[macro_export]
 macro_rules! by_elimination {
     ($([$($generic:tt)*] $field:ty),*) => {$(
-        impl $($generic)* Entries for $field {
+        impl $($generic)* $crate::Entries for $field {
             fn matrix_determinant(
                 &self,
-                a: &Matrix<Self::Element>,
-                limits: &Limits,
-            ) -> Result<Self::Element> {
-                elimination::determinant(self, a.clone(), limits)
+                a: &$crate::Matrix<Self::Element>,
+                limits: &::sorrel_base::Limits,
+            ) -> ::sorrel_base::Result<Self::Element> {
+                $crate::elimination::determinant(self, a.clone(), limits)
             }
             fn matrix_charpoly(
                 &self,
-                a: &Matrix<Self::Element>,
-                limits: &Limits,
-            ) -> Result<Vec<Self::Element>> {
-                elimination::charpoly(self, a, limits)
+                a: &$crate::Matrix<Self::Element>,
+                limits: &::sorrel_base::Limits,
+            ) -> ::sorrel_base::Result<Vec<Self::Element>> {
+                $crate::elimination::charpoly(self, a, limits)
             }
             fn matrix_inverse(
                 &self,
-                a: &Matrix<Self::Element>,
-                limits: &Limits,
-            ) -> Result<Matrix<Self::Element>> {
-                let identity = Matrices::new(self.clone()).identity(a.rows())?;
-                elimination::solve(self, a, &identity, limits).map_err(no_inverse)
+                a: &$crate::Matrix<Self::Element>,
+                limits: &::sorrel_base::Limits,
+            ) -> ::sorrel_base::Result<$crate::Matrix<Self::Element>> {
+                $crate::elimination::inverse(self, a, limits)
             }
-            fn matrix_rank(&self, a: &Matrix<Self::Element>, limits: &Limits) -> Result<usize> {
-                let mut elimination = Elimination::new(self, a.clone(), limits);
-                elimination.reduce(0..a.columns())?;
-                Ok(elimination.pivots().len())
+            fn matrix_rank(&self, a: &$crate::Matrix<Self::Element>, limits: &::sorrel_base::Limits) -> ::sorrel_base::Result<usize> {
+                $crate::elimination::rank(self, a, limits)
             }
             fn matrix_echelon(
                 &self,
-                a: &Matrix<Self::Element>,
-                limits: &Limits,
-            ) -> Result<Echelon<Self::Element>> {
-                elimination::echelon(self, a, limits)
+                a: &$crate::Matrix<Self::Element>,
+                limits: &::sorrel_base::Limits,
+            ) -> ::sorrel_base::Result<$crate::Echelon<Self::Element>> {
+                $crate::elimination::echelon(self, a, limits)
             }
             fn matrix_solve(
                 &self,
-                a: &Matrix<Self::Element>,
-                b: &Matrix<Self::Element>,
-                limits: &Limits,
-            ) -> Result<Matrix<Self::Element>> {
-                elimination::solve(self, a, b, limits)
+                a: &$crate::Matrix<Self::Element>,
+                b: &$crate::Matrix<Self::Element>,
+                limits: &::sorrel_base::Limits,
+            ) -> ::sorrel_base::Result<$crate::Matrix<Self::Element>> {
+                $crate::elimination::solve(self, a, b, limits)
             }
         }
     )*};
