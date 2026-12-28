@@ -67,7 +67,7 @@ cache-keys = [
 exempt = { many-locals = ["crates/*/src/generated/*"] }
 
 [tool.ty.environment]
-extra-paths = ["comparison"]
+extra-paths = ["comparison", "tools"]
 
 [tool.ty.analysis]
 # It is only in the container where the comparison runs.

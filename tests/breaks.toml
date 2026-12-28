@@ -820,3 +820,17 @@ file = "crates/sorrel-opencl/src/field.rs"
 old = 'if field.modulus().value() >= 1 << 30 {'
 new = 'if field.modulus().value() >= 1 << 32 {'
 test = "-p sorrel-opencl --test gpu"
+
+[[mistake]]
+why = "a wheel lists the hash of the wrong library"
+file = "tools/wheels.py"
+old = 'code = second.read(entry)'
+new = 'code = second.read(entry)[1:]'
+test = "pytest tests/test_wheels.py"
+
+[[mistake]]
+why = "the build for AVX2 is never taken"
+file = "python/sorrel/_choice.py"
+old = '!= "x86-64"'
+new = '== "none"'
+test = "pytest tests/test_wheels.py"

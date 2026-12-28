@@ -19,6 +19,7 @@ mod matrix;
 mod numbers;
 mod operators;
 mod polynomial;
+mod processor;
 mod rational;
 mod ring;
 mod rings;
@@ -48,6 +49,8 @@ mod _native {
     use crate::matrix::PyMatrix;
     #[pymodule_export]
     use crate::polynomial::PyPolynomial;
+    #[pymodule_export]
+    use crate::processor::{best_build, build};
     #[pymodule_export]
     use crate::rational::PyRational;
     #[pymodule_export]

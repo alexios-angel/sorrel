@@ -3,6 +3,7 @@
 import numbers
 from typing import Any
 
+from sorrel import _choice  # noqa: F401  # It has to come first.
 from sorrel._native import (
     GF,
     QQ,
@@ -23,6 +24,7 @@ from sorrel._native import (
     Symbol,
     Unsupported,
     Zmod,
+    build,
     cyclotomic_poly,
     pi,
 )
@@ -86,6 +88,7 @@ __all__ = [
     "Unsupported",
     "Zmod",
     "binomial",
+    "build",
     "collect",
     "converter",
     "cyclotomic_poly",
