@@ -296,3 +296,26 @@ fn elementary_symmetric_polynomials() {
     let five = ring.constant(5.into());
     assert_eq!(ring.symmetrize(&five, &NONE), Ok((five, ring.zero())));
 }
+
+/// Checks that each polynomial comes before the next. A term is (exponent of x, exponent of y, number).
+fn check_sorted(count: usize, sorted: &[&[(u64, u64, i64)]]) {
+    let ring = MPolyRing::new(ZZ, names(2), Order::Lex).unwrap();
+    let poly = |terms: &&[(u64, u64, i64)]| {
+        ring.from_terms(terms.iter().map(|&(i, j, c)| ([i, j], c.into()))).unwrap()
+    };
+    let polys: Vec<_> = sorted.iter().map(poly).collect();
+    for (i, f) in polys.iter().enumerate() {
+        let orders = polys.iter().map(|g| ring.compare_as_lists(f, g, count));
+        assert!(orders.eq((0..polys.len()).map(|j| i.cmp(&j))), "{count} {:?}", sorted[i]);
+    }
+}
+
+#[test]
+fn comparing_as_nested_lists() {
+    // [[1], []], [[1, 0]], [[1, 1]] and [[2, 0]]
+    check_sorted(2, &[&[(1, 0, 1)], &[(0, 1, 1)], &[(0, 1, 1), (0, 0, 1)], &[(0, 1, 2)]]);
+    // With one list the coefficients are polynomials in y, which are compared by their numbers of terms
+    // and then term by term: [9], [9, 1], [y], [y**2, 0, 0] and [y + 1].
+    let above = &[(0, 1, 1), (0, 0, 1)][..];
+    check_sorted(1, &[&[(0, 0, 9)], &[(1, 0, 9), (0, 0, 1)], &[(0, 1, 1)], &[(2, 2, 1)], above]);
+}

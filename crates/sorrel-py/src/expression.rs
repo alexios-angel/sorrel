@@ -4,6 +4,7 @@ use crate::convert::to_expression;
 use crate::element::{Answer, whole_argument, with_value, wrap};
 use crate::errors::{Failure, Unsupported};
 use crate::operators::integer;
+use crate::poly::read_generators;
 use crate::rings::{Element, Listed};
 use crate::work::{read_limits, run};
 use pyo3::basic::CompareOp;
@@ -12,7 +13,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use sorrel_base::{Error, Limits, Result, Stop};
 use sorrel_expr::{
-    Change, Collect, Constant, Expr, Facts, Hints, Kind, Names, absolute, call, sorted,
+    Change, Collect, Constant, Expr, Factoring, Facts, Hints, Kind, Names, absolute, call, sorted,
 };
 use sorrel_int::Fraction;
 use sorrel_ring::QQ;
@@ -69,7 +70,7 @@ pub fn wrap_expr(py: Python<'_>, expr: Expr) -> Answer<'_> {
 }
 
 /// Several expressions as a tuple.
-fn wrap_tuple(py: Python<'_>, exprs: Vec<Expr>) -> PyResult<Bound<'_, PyTuple>> {
+pub fn wrap_tuple(py: Python<'_>, exprs: Vec<Expr>) -> PyResult<Bound<'_, PyTuple>> {
     let objects = exprs.into_iter().map(|expr| wrap_expr(py, expr));
     PyTuple::new(py, objects.collect::<PyResult<Vec<_>>>()?)
 }
@@ -534,6 +535,50 @@ impl PyExpr {
             Some(error) => Err(error),
             None => done?.wrap(py),
         }
+    }
+
+    /// The expression as a product of powers of polynomials without factors of their own.
+    ///
+    /// Without generators, everything counts as a variable that isn't a number. With them, a part that has
+    /// none of them stays whole. `deep=True` also takes exponents and the arguments of functions apart, and
+    /// `fraction=False` keeps sums of fractions from getting a common denominator. `square_free=True` stops
+    /// at parts without square factors.
+    ///
+    /// >>> from sorrel.abc import x, y
+    /// >>> (x**3 - x*y**2).factor(), (1/x - 1/y).factor(), (x**2*y - y).factor(y)
+    /// (x*(x - y)*(x + y), -(x - y)/(x*y), y*(x**2 - 1))
+    /// >>> (x**3 - x**2 - x + 1).factor(square_free=True)
+    /// (x - 1)**2*(x + 1)
+    #[pyo3(signature = (*gens, deep=false, fraction=true, square_free=false, **limits))]
+    fn factor<'py>(
+        &self,
+        gens: &Bound<'py, PyTuple>,
+        deep: bool,
+        fraction: bool,
+        square_free: bool,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let generators = read_generators(gens)?;
+        let how = Factoring { generators, square_free, keeps_sums: !fraction };
+        let (py, work) = (gens.py(), if deep { Factoring::apply_deep } else { Factoring::apply });
+        wrap_expr(py, run(py, read_limits(limits)?, |limits| work(&how, &self.0, limits))?)
+    }
+
+    /// The expression as one quotient in lowest terms, multiplied out above and below the line.
+    ///
+    /// The generators say what counts as a variable. Without any, everything does that isn't a number.
+    ///
+    /// >>> from sorrel.abc import x, y
+    /// >>> ((x**2 - 1)/(x + 1)).cancel(), (1/x + 1/y).cancel()
+    /// (x - 1, (x + y)/(x*y))
+    #[pyo3(signature = (*gens, **limits))]
+    fn cancel<'py>(
+        &self,
+        gens: &Bound<'py, PyTuple>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, gens) = (gens.py(), read_generators(gens)?);
+        wrap_expr(py, run(py, read_limits(limits)?, |limits| self.0.cancel(&gens, limits))?)
     }
 
     /// Numerator and denominator, just as they are written. With `exact=True` only a negative number as an

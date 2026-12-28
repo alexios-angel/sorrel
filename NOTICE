@@ -31,9 +31,11 @@ FLINT is Copyright its authors; the lines of the files above name William Hart, 
 Baid, Fredrik Johansson, Alex J. Best, Jean Kieffer, Edgar Costa and Daniel Schultz. It is under the
 GNU LGPL, version 3 or later: https://flintlib.org
 
+  crates/sorrel-expr/src/cancel.rs    SymPy, polys/polytools.py, polys/rings.py
   crates/sorrel-expr/src/collect.rs   SymPy, simplify/radsimp.py
   crates/sorrel-expr/src/expand.rs    SymPy, core/expr.py, core/mul.py, core/power.py
   crates/sorrel-expr/src/facts.rs     SymPy, core/assumptions.py
+  crates/sorrel-expr/src/factor.rs    SymPy, polys/polytools.py
   crates/sorrel-expr/src/order.rs     SymPy, core/basic.py, core/expr.py, core/numbers.py
   crates/sorrel-expr/src/polynomials.rs  SymPy, core/exprtools.py, polys/polyutils.py
   crates/sorrel-expr/src/power.rs     SymPy, core/power.py

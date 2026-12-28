@@ -290,21 +290,38 @@ fn exponents(list: &Bound<'_, PyAny>) -> PyResult<Vec<u64>> {
     list.map(|e| exponent(e?)).collect()
 }
 
-/// The polynomial with the terms from a dict, or from a list of pairs. Each has the exponents of all
-/// variables, and a coefficient.
-pub fn from_terms<R: Convert + Multivariate>(
-    ring: &MPolyRing<R>,
+/// Terms from a dict, or from a list of pairs. Each has the exponents of all variables, and a coefficient. If
+/// there is only one variable, its exponent may be a number.
+pub fn read_terms<R: Convert>(
+    base: &R,
+    count: usize,
     terms: &Bound<'_, PyAny>,
-) -> PyResult<MPoly<R::Element>> {
+) -> PyResult<Vec<(Vec<u64>, R::Element)>> {
     let pairs = match terms.cast::<PyDict>() {
         Ok(terms) => terms.items().into_any(),
         Err(_) => terms.clone(),
     };
     let read = |pair: Bound<'_, PyAny>| {
         let (monomial, c): (Bound<'_, PyAny>, Bound<'_, PyAny>) = pair.extract()?;
-        Ok((exponents(&monomial)?, element(ring.base(), &c)?))
+        let is_number = count == 1 && monomial.hasattr("__index__")?;
+        let monomial =
+            if is_number { PyTuple::new(c.py(), [monomial])?.into_any() } else { monomial };
+        let exponents = exponents(&monomial)?;
+        if exponents.len() != count {
+            let why = format!("{monomial} doesn't have the exponents of {count} variables");
+            return Err(Failure(Error::invalid(why)).into());
+        }
+        Ok((exponents, element(base, &c)?))
     };
-    let terms = pairs.try_iter()?.map(|pair| read(pair?)).collect::<PyResult<Vec<_>>>()?;
+    pairs.try_iter()?.map(|pair| read(pair?)).collect()
+}
+
+/// The polynomial with these terms.
+pub fn from_terms<R: Convert + Multivariate>(
+    ring: &MPolyRing<R>,
+    terms: &Bound<'_, PyAny>,
+) -> PyResult<MPoly<R::Element>> {
+    let terms = read_terms(ring.base(), ring.variables().len(), terms)?;
     Ok(ring.from_terms(terms).map_err(Failure)?)
 }
 

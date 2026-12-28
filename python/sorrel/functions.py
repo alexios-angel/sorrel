@@ -17,7 +17,10 @@ from sorrel._native import (
     Ring,
     Unsupported,
     call_function,
+    factor_lists,
+    in_lowest_terms,
     pi,
+    polynomial_expression,
     read_expression,
 )
 
@@ -402,6 +405,104 @@ def collect(
     """
     _refuse_evaluate(distribute_order_term)
     return sympify(expr).collect(syms, func, evaluate, exact, **limits)
+
+
+def _refuse_domains(domains: Mapping[str, Any]) -> None:
+    """Refuse other coefficients than fractions, which SymPy asks for by these names."""
+    for name, value in domains.items():
+        if value:
+            raise Unsupported(f"not supported: {name}={value!r}")
+
+
+def factor(
+    f: Any,
+    *gens: Any,
+    deep: bool = False,
+    fraction: bool = True,
+    modulus: Any = None,
+    gaussian: bool = False,
+    extension: Any = None,
+    **limits: Any,
+) -> Any:
+    """Write an expression as a product of polynomials that have no factors of their own.
+
+    `Expr.factor` says more. The coefficients of the factors are fractions.
+
+    >>> from sorrel import factor
+    >>> from sorrel.abc import x, y
+    >>> factor(x**4 + 4), factor(x**2 - y**2), factor(1/x + 1/y)
+    ((x**2 - 2*x + 2)*(x**2 + 2*x + 2), (x - y)*(x + y), (x + y)/(x*y))
+    """
+    _refuse_domains({"modulus": modulus, "gaussian": gaussian, "extension": extension})
+    return sympify(f).factor(*gens, deep=deep, fraction=fraction, **limits)
+
+
+def sqf(f: Any, *gens: Any, **limits: Any) -> Any:
+    """Write an expression as a product of powers of parts that have no square factor.
+
+    >>> from sorrel import sqf
+    >>> from sorrel.abc import x
+    >>> sqf(2*x**5 + 16*x**4 + 50*x**3 + 76*x**2 + 56*x + 16)
+    2*(x + 1)**2*(x + 2)**3
+    """
+    return sympify(f).factor(*gens, square_free=True, **limits)
+
+
+def _list(f: Any, gens: tuple[Any, ...], frac: bool, is_sqf: bool, limits: dict[str, Any]) -> Any:
+    """Give the number in front and the factors, and with `frac` those below the line as well."""
+    (above, factors), (below, factors_below) = factor_lists(f, gens, is_sqf, **limits)
+    if factors_below and not frac:
+        raise ValueError(f"a polynomial expected, got {f}")
+
+    def written(factors: list[Any]) -> list[tuple[Any, Any]]:
+        return [(polynomial_expression(g, own, len(own)), e) for own, g, e in factors]
+
+    unit = above / below
+    return (unit, written(factors), written(factors_below)) if frac else (unit, written(factors))
+
+
+def factor_list(f: Any, *gens: Any, frac: bool = False, **limits: Any) -> Any:
+    """Give the number in front, and a list of factors with their exponents.
+
+    With `frac=True` there is another list, of the factors below the fraction line.
+
+    >>> from sorrel import factor_list
+    >>> from sorrel.abc import x, y
+    >>> factor_list(2*x**3 - 2*x*y**2)
+    (2, [(x, 1), (x - y, 1), (x + y, 1)])
+    >>> factor_list(x/(2*x + 2), frac=True)
+    (QQ(1, 2), [(x, 1)], [(x + 1, 1)])
+    """
+    return _list(sympify(f), gens, frac, False, limits)
+
+
+def sqf_list(f: Any, *gens: Any, frac: bool = False, **limits: Any) -> Any:
+    """Give the number in front, and a list of parts without square factors with their exponents.
+
+    >>> from sorrel import sqf_list
+    >>> from sorrel.abc import x
+    >>> sqf_list(2*x**5 + 16*x**4 + 50*x**3 + 76*x**2 + 56*x + 16)
+    (2, [(x + 1, 2), (x + 2, 3)])
+    """
+    return _list(sympify(f), gens, frac, True, limits)
+
+
+def cancel(f: Any, *gens: Any, **limits: Any) -> Any:
+    """Write an expression as one quotient in lowest terms, multiplied out above and below.
+
+    For a pair it gives 1 and the pair without common factors, as SymPy does.
+
+    >>> from sorrel import cancel
+    >>> from sorrel.abc import x
+    >>> cancel((2*x**2 - 2)/(x**2 - 2*x + 1)), cancel((x**2 - 1, x**2 + x), x)
+    ((2*x + 2)/(x - 1), (1, x - 1, x))
+    """
+    if not isinstance(f, (tuple, list)):
+        return sympify(f).cancel(*gens, **limits)
+    above, below = map(sympify, f)
+    if gens:
+        above, below = in_lowest_terms(above, below, gens, **limits)
+    return Integer(1), above, below
 
 
 def ordered(expressions: Iterable[Any]) -> list[Any]:

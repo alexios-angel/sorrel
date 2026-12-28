@@ -19,6 +19,7 @@ mod integer;
 mod matrix;
 mod numbers;
 mod operators;
+mod poly;
 mod polynomial;
 mod primes;
 mod rational;
@@ -57,6 +58,11 @@ mod _native {
     use crate::integer::PyInteger;
     #[pymodule_export]
     use crate::matrix::PyMatrix;
+    #[pymodule_export]
+    use crate::poly::{
+        factor_lists, in_lowest_terms, polynomial_expression, polynomial_ring, read_polynomials,
+        with_places,
+    };
     #[pymodule_export]
     use crate::polynomial::PyPolynomial;
     #[pymodule_export]
