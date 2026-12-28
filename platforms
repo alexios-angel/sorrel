@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -78,10 +78,17 @@ def read_tests(kind: str, text: str, code: int) -> Outcome:
     return f"{passed - silent} {kind} tests{note}", faults
 
 
+@cache
+def build_image() -> None:
+    """Make the image with the compilers for other platforms, or bring it up to date."""
+    container.run([str(ROOT / "tools/platforms/build")])
+
+
 def in_container(
     name: str, memory: str, command: list[str], *options: str, target: str = "/target"
 ) -> tuple[str, int]:
     """Run a command in the image with the compilers, which can't change anything here."""
+    build_image()
     folders = [f"{ROOT}:/sorrel:ro", f"sorrel-platforms:{target}", "sorrel-crates:/cargo/registry"]
     podman = ["podman", "run", "--rm", "--init", f"--memory={memory}", f"--memory-swap={memory}",
               *(f"--volume={folder}" for folder in folders), "--workdir=/sorrel",
@@ -194,7 +201,6 @@ def main() -> None:
     if not chosen:
         parser.error(f"known platforms: {', '.join(known)}")
     FOLDER.mkdir(parents=True, exist_ok=True)
-    container.run([str(ROOT / "tools/platforms/build")])
     print("| Platform | How | Tested | Result |\n|---|---|---|---|", flush=True)
     failed = False
     for name in chosen:
