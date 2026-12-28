@@ -251,7 +251,7 @@ mod tests {
         is_composite[1] = true;
         for n in 2..LIMIT {
             if !is_composite[n] {
-                (n * n..LIMIT).step_by(n).for_each(|k| is_composite[k] = true);
+                (n.saturating_mul(n)..LIMIT).step_by(n).for_each(|k| is_composite[k] = true);
             }
             assert_eq!(is_prime(n as u64), !is_composite[n], "{n}");
         }
