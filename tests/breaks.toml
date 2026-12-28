@@ -405,8 +405,8 @@ test = "-p sorrel-bench"
 [[mistake]]
 why = "numbers from two different fields can be added"
 file = "crates/sorrel-py/src/convert.rs"
-old = "(Kind::Prime(p), Kind::Extension(q)) => p == q,"
-new = "(Kind::Prime(p), Kind::Extension(q)) => p <= q,"
+old = "(Kind::Prime(p), Kind::OnGpu(q) | Kind::Extension(q)) => p == q,"
+new = "(Kind::Prime(p), Kind::OnGpu(q) | Kind::Extension(q)) => p <= q,"
 test = "pytest tests/test_rings.py tests/test_numbers.py"
 
 [[mistake]]
