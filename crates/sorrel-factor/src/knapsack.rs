@@ -37,7 +37,7 @@
 //! The product of each set is taken times the highest coefficient of f. The lifting starts again at
 //! each precision, and sets of equal columns are found by comparing them instead of their hashes.
 
-use crate::hensel::lift;
+use crate::hensel::Lifting;
 use sorrel_base::{Error, Limits, Result};
 use sorrel_int::{Fraction, Integer};
 use sorrel_lattice::{Parameters, lll_with_removal};
@@ -84,9 +84,10 @@ pub(crate) fn knapsack(
     let mut lattice = Lattice::new(factors.len());
     let mut bounds = Bounds { f, known: vec![None; f.len() - 1] };
     let mut exponent = enough.min(first_exponent(&mut bounds, factors.len(), &p)?);
+    let mut lifting = Lifting::new(f, field, factors, limits)?;
     // The method ends long before this; the bound only keeps it from running for ever.
     while exponent <= 64 * enough {
-        let local = lift(f, field, factors.clone(), exponent, limits)?;
+        let local = lifting.factors(exponent, limits)?;
         let modulus = p.power(exponent);
         let work = Work { f, local: &local, modulus: &modulus };
         if let Some(found) = work.solve(&lattice, limits)? {

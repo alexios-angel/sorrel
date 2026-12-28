@@ -417,8 +417,8 @@ test = "-p sorrel-factor --tests"
 [[mistake]]
 why = "the cofactors of a Hensel step are lifted towards 0 in place of 1"
 file = "crates/sorrel-factor/src/hensel.rs"
-old = "let error = excess(&ring, &[Integer::ONE], &sum, m);"
-new = "let error = excess(&ring, &[Integer::ZERO], &sum, m);"
+old = "let error = excess(ring, &[Integer::ONE], &sum, m);"
+new = "let error = excess(ring, &[Integer::ZERO], &sum, m);"
 test = "-p sorrel-factor --tests"
 
 [[mistake]]
