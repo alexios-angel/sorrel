@@ -12,7 +12,7 @@ from typing import Any, NamedTuple
 
 import sorrel
 from operations import AREAS, Operation, with_mistake
-from systems import Argument, CannotAsk, Flint, Pari, Sorrel
+from systems import Argument, CannotAsk, Flint, Pari, Sorrel, is_too_long_for_pari
 from values import Dice, Ring
 
 sys.set_int_max_str_digits(0)
@@ -106,11 +106,12 @@ def ask_pari(questions: list[Question]) -> list[Any]:
     """The answers of PARI, all at once."""
     texts = [
         PARI.question(ring, arguments, operation.pari)
+        if operation.pari and not is_too_long_for_pari(ring, arguments)
+        else None
         for operation, ring, arguments in questions
-        if operation.pari
     ]
-    replies = iter(PARI.ask(texts))
-    return [next(replies) if question.operation.pari else None for question in questions]
+    replies = iter(PARI.ask([text for text in texts if text]))
+    return [next(replies) if text else None for text in texts]
 
 
 def ask_all(questions: list[Question]) -> list[Answers]:

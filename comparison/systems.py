@@ -157,17 +157,27 @@ class Flint:
         return int(answer)
 
 
-# PARI prints its answers as lists of numbers, with fractions as texts, which is JSON.
+# The most coefficients of polynomials over GF(2^k) that PARI is asked about.
+LONGEST_FOR_PARI = 30
+
+# PARI prints its answers as lists of numbers, with fractions as texts, which is JSON. Two of its
+# zeros need care: Mod(6, 8)^(2^64 + 1) is Mod(8, 8) in PARI 2.17.2, and a square of a polynomial in
+# characteristic 2 has coefficients that are plain integers.
 PREPARE = r"""
 default(colors, "no"); default(parisizemax, "300M");
 {plain(x) = my(t = type(x));
-  if(t == "t_INT", x, t == "t_FRAC", Str(x), t == "t_INTMOD", lift(x), t == "t_FFELT", plain(x.pol),
-     t == "t_POL", if(x == 0, [], apply(plain, Vecrev(x))),
+  if(t == "t_INT", x, t == "t_FRAC", Str(x), t == "t_INTMOD", lift(x) % x.mod,
+     t == "t_FFELT", if(x == 0, [], apply(lift, Vecrev(x.pol))),
+     t == "t_POL", if(x == 0, [], apply(plain, Vecrev(x * unit))),
      t == "t_MAT", vector(matsize(x)[1], i, vector(matsize(x)[2], j, plain(x[i, j]))),
      t == "t_VEC" || t == "t_COL", apply(plain, Vec(x)), error("no plain form for ", t))};
 answer(f) = iferr(print([plain(f())]), E, print("\"", errname(E), "\""));
 \\ Python rounds the quotient down, also for a negative divisor.
 divide_down(a, b) = my(r = a % b); if(b < 0 && r, r += b); [(a - r) / b, r];
+\\ PARI 2.17.2 needs more than 300 MB for some short polynomials over GF(p^2) with a large p. Then
+\\ the determinant of Sylvester's matrix is asked for, which is the definition.
+{resultant(a, b) = iferr(polresultant(a, b), E, matdet(polsylvestermatrix(a, b)),
+  errname(E) == "e_STACK")};
 \\ For a polynomial over a field, the multiple with leading coefficient 1.
 monic(f) = f = Pol(f); if(f == 0, f, f / pollead(f));
 \\ The echelon form where every pivot is 1 and alone in its column, and the number of pivots.
@@ -182,6 +192,18 @@ monic(f) = f = Pol(f); if(f == 0, f, f / pollead(f));
 \\ Over ZZ, the multiple whose leading coefficient is positive.
 positive(f) = f = Pol(f); if(pollead(f) < 0, -f, f);
 """
+
+
+def is_too_long_for_pari(ring: Ring, arguments: list[Argument]) -> bool:
+    """Whether PARI could be wrong.
+
+    Over GF(2^k), PARI 2.17.2 gives wrong remainders for about every tenth polynomial of degree 100
+    or more. A remainder by a polynomial of degree 2 can have degree 204.
+    """
+    is_binary = ring.modulus == 2 and ring.polynomial
+    return bool(is_binary) and any(
+        kind == "poly" and len(value) > LONGEST_FOR_PARI for kind, value in arguments
+    )
 
 
 class Pari:
@@ -225,16 +247,20 @@ class Pari:
         return "\n".join([*lines, f"answer(() -> {expression});"])
 
     def ask(self, questions: list[str]) -> list[Any]:
-        """All the answers, as plain data, or "error" where there is none."""
+        """All the answers, as plain data, or "error" where there is none.
+
+        It is None where the memory was not enough for PARI.
+        """
         script = "\n".join([PREPARE, *questions])
         done = subprocess.run(["gp", "-q", "-f"], input=script, capture_output=True, text=True)
         answers = [json.loads(line) for line in done.stdout.splitlines() if line[:1] in '["']
         if len(answers) != len(questions):
             raise RuntimeError(f"PARI stopped early: {done.stdout[-500:]} {done.stderr[-500:]}")
         for question, answer in zip(questions, answers, strict=True):
-            if isinstance(answer, str) and answer not in NO_ANSWER:
+            if isinstance(answer, str) and answer not in {*NO_ANSWER, "e_STACK"}:
                 raise RuntimeError(f"PARI says {answer} to {question[:500]}")
-        return ["error" if isinstance(x, str) else with_fractions(x[0]) for x in answers]
+        plain = {"e_STACK": None} | dict.fromkeys(NO_ANSWER, "error")
+        return [plain[x] if isinstance(x, str) else with_fractions(x[0]) for x in answers]
 
 
 def with_fractions(answer: Any) -> Any:  # noqa: ANN401

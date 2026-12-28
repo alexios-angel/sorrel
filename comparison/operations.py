@@ -8,7 +8,7 @@ from operator import add, mul, sub, truediv
 from typing import Any, NamedTuple
 
 import flint
-from systems import Argument
+from systems import LONGEST_FOR_PARI, Argument
 from values import Dice, Ring
 
 Function = Callable[..., Any]
@@ -37,7 +37,8 @@ class Operation(NamedTuple):
     def question(self, dice: Dice, most: int | None = None) -> tuple[Ring, list[Argument]]:
         """A random ring, and arguments for it."""
         ring = dice.ring(dice.choice(self.rings.split()))
-        return ring, Sizes(dice, ring, most or self.most).arguments(self.takes)
+        sizes = Sizes(dice, ring, most or self.most, self.flint is None)
+        return ring, sizes.arguments(self.takes)
 
 
 def with_mistake(area: str, operation: Operation) -> Operation:
@@ -51,13 +52,15 @@ def with_mistake(area: str, operation: Operation) -> Operation:
 class Sizes:
     """Makes the arguments for one question, none of them with more than about `most` bits."""
 
-    def __init__(self, dice: Dice, ring: Ring, most: int) -> None:
+    def __init__(self, dice: Dice, ring: Ring, most: int, is_for_pari: bool) -> None:
         """Choose how long the coefficients are, and how many rows and columns there are."""
         self.dice, self.ring, self.most = dice, ring, most
         self.width = dice.bits(most / 4)
         if ring.modulus:
             self.width = ring.modulus.bit_length() * max(1, len(ring.polynomial) - 1)
         self.room = max(1, most // self.width)
+        if is_for_pari and ring.modulus == 2 and ring.polynomial:
+            self.room = min(self.room, LONGEST_FOR_PARI)
         side = math.sqrt(self.room / (40 if ring.is_polynomials else 1))
         self.sides = {name: dice.bits(side) for name in "nmkr"} | {"1": 1}
 
@@ -150,7 +153,7 @@ INTEGERS = [
     Operation("a / b", ZZ, "a u", truediv, "a / b", flint.fmpq, 1 << 15),
     Operation("a ** n", ZZ, "a 0..30", pow, "a^b", most=1 << 11),
     Operation("pow(a, n, b)", ZZ, "a int u", lambda a, n, b: pow(a, n, abs(b)),
-              "lift(Mod(a, abs(c))^b)", most=1 << 12),
+              "lift(Mod(a, abs(c))^b) % abs(c)", most=1 << 12),
     Operation("pow(a, -n, b)", ZZ, "a int u", lambda a, n, b: pow(a, -n, abs(b)),
               "lift(Mod(a, abs(c))^-b)", None, 1 << 11),
     Operation("gcd", ZZ, "a a a", lambda a, b, c: (a * c).gcd(b * c), "gcd(a * c, b * c)",
@@ -256,7 +259,7 @@ POLYNOMIALS = [
               None, 1 << 12),
     Operation("gcdex", OVER_FIELDS, "f f f", lambda a, b, c: cofactors(a * c, b * c),
               "[monic(gcd(a * c, b * c)), Pol(0)]", None, 1 << 11),
-    Operation("resultant", DOMAINS, "g g", lambda a, b: a.resultant(b), "polresultant(a, b)",
+    Operation("resultant", DOMAINS, "g g", lambda a, b: a.resultant(b), "resultant(a, b)",
               None, 1 << 11),
     Operation("resultant, by FLINT", "ZZ QQ GF", "g g", lambda a, b: a.resultant(b), None,
               most=1 << 12),
