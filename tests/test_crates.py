@@ -20,6 +20,7 @@ USES = {
     "sorrel-poly": "base int ring",
     "sorrel-finite": "base int ring poly",
     "sorrel-matrix": "base int ring poly finite",
+    "sorrel-prime": "base word int",
     "sorrel-py": "base int ring poly finite matrix",
     "sorrel-bench": "base word int ring poly finite matrix",
 }
