@@ -86,8 +86,8 @@ Sorrel rounds nothing. `QQ` stands for the fractions, and a fraction stays a fra
 </details>
 
 > [!NOTE]
-> Sorrel is young. There is no release yet, and names may still change. Power series, real numbers with
-> error bounds and SymPy's class `Poly` are being written.
+> Sorrel is young, and names may still change. Power series, real numbers with error bounds and SymPy's class
+> `Poly` are not there yet.
 > [What works](#what-works-) says exactly what is there.
 
 ## New here? 🌱
@@ -153,8 +153,17 @@ Whatever Sorrel shows can be pasted back in. Where it can't answer, it says so a
 
 ## Try it 🚀
 
-You need [Rust](https://rustup.rs) 1.91 or later and [uv](https://docs.astral.sh/uv/). There is no C to
-compile and no library to install.
+With Python 3.11 or later on Linux, Windows or macOS, there is nothing to compile:
+
+```sh
+pip install --no-index --find-links https://github.com/alexios-angel/sorrel/releases/expanded_assets/v0.1.0 sorrel-cas
+```
+
+pip takes the file for your system from the [releases](https://github.com/alexios-angel/sorrel/releases).
+Sorrel isn't on PyPI, and `--no-index` keeps pip from looking for it there.
+
+**From the source**, you need [Rust](https://rustup.rs) 1.91 or later and [uv](https://docs.astral.sh/uv/).
+There is no C to compile and no library to install.
 
 ```sh
 git clone https://github.com/alexios-angel/sorrel
@@ -409,7 +418,7 @@ benchmark is enough, see [How fast?](#how-fast-)
 | Integers mod n, GF(p) | arithmetic, inverses, powers | square roots, logarithms | correct |
 | GF(pᵏ) | arithmetic, standard and own moduli, lifting | maps between two such fields | correct |
 | Polynomials in one variable mod p | arithmetic, gcd, resultant, values, powers modulo f, factoring; interpolation only from Rust | | correct |
-| The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition, factoring; interpolation only from Rust | real and complex roots | correct |
+| The same over ZZ, QQ | arithmetic, gcd, resultant, discriminant, values, composition and taking it apart again, factoring, real roots in intervals as small as you like; interpolation only from Rust | complex roots | correct |
 | Polynomials in several variables | arithmetic, exact division, division by a list, values, substitution, derivatives, integrals, symmetric reduction; gcd, resultant and discriminant over ZZ, QQ and finite fields; factoring over ZZ, QQ | gcd mod n, factoring over finite fields | correct |
 | Matrices mod p | product, determinant, inverse, solving, rank, echelon form, kernel, characteristic polynomial | eigenvalues | close |
 | Matrices mod p on a GPU | products, each one checked, and with them determinant, inverse, solving and the rest | primes of 2³⁰ and more; p = 2 stays on the processor | not compared |
@@ -513,7 +522,7 @@ A wrong answer is the worst thing that Sorrel could give you. So its answers are
   3.6.0, PARI 2.17.2 or both. None differed. Formulas are compared with SymPy.
 - **Against itself.** Each ring has to obey its laws on random elements. Quotients are multiplied back,
   and solutions are put into their equations.
-- **Against sloppy tests.** `tests/break.py` makes 168 mistakes in the code on purpose, one after the
+- **Against sloppy tests.** `tests/break.py` makes 172 mistakes in the code on purpose, one after the
   other, and fails unless a test notices each one.
 - **On other machines.** `./platforms` runs the tests on Windows and on six kinds of processors. One of them,
   s390x, stores numbers the other way round.
@@ -619,6 +628,9 @@ pre-commit install
 `./check` runs everything that CI runs. `./platforms` runs the tests on other processors and systems, and needs
 [podman](https://podman.io). `tools/wheels.py` makes the package for users, with both builds in it. With
 `SORREL_BUILD=x86-64` before Python starts, you get the slower one on any processor.
+
+A tag such as `v0.1.0` starts `.github/workflows/release.yml`. It builds and tests the package on Linux,
+Windows and macOS, and makes a draft of a release with the files.
 
 The rest of this part shows the usual changes, one by one.
 
@@ -823,4 +835,4 @@ def test_gcd_like_the_prototype():
 ## Licence
 
 [LGPL-3.0-or-later](COPYING.LESSER), like FLINT. [NOTICE](NOTICE) names the files with code from
-other projects.
+other projects, and [LICENCES.txt](LICENCES.txt) has the licences of the crates in the package.
