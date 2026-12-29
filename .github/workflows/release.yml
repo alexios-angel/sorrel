@@ -35,6 +35,8 @@ jobs:
       - name: Test the package
         env:
           BUILDS: ${{ matrix.builds }}
+          # The tests read files with UTF-8, and Windows would take something older.
+          PYTHONUTF8: 1
         run: |
           for python in 3.11 3.14; do
             for build in ${BUILDS:-only}; do
