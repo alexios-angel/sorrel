@@ -153,14 +153,15 @@ Whatever Sorrel shows can be pasted back in. Where it can't answer, it says so a
 
 ## Try it 🚀
 
-With Python 3.11 or later on Linux, Windows or macOS, there is nothing to compile:
+With Python 3.11 or later on Windows or Linux, x86-64 or 64-bit ARM, there is nothing to compile:
 
 ```sh
 pip install --no-index --find-links https://github.com/alexios-angel/sorrel/releases/expanded_assets/v0.1.0 sorrel-cas
 ```
 
 pip takes the file for your system from the [releases](https://github.com/alexios-angel/sorrel/releases).
-Sorrel isn't on PyPI, and `--no-index` keeps pip from looking for it there.
+Sorrel isn't on PyPI, and `--no-index` keeps pip from looking for it there. Linux needs glibc 2.35 or later, as
+in Ubuntu 22.04 and Debian 12. For macOS there is no package yet, so compile it there.
 
 **From the source**, you need [Rust](https://rustup.rs) 1.91 or later and [uv](https://docs.astral.sh/uv/).
 There is no C to compile and no library to install.
@@ -432,9 +433,10 @@ There is no C in Sorrel, so it can run wherever Rust does. `./platforms` tries t
 |---|---|
 | Linux on x86-64, with AVX2 and without | all tests |
 | Windows on x86-64 | all tests |
-| Linux on 64-bit ARM, RISC-V and s390x | the tests in Rust, emulated |
+| Linux on RISC-V and s390x | the tests in Rust, emulated |
 | Linux on 32-bit ARM and x86 | the tests in Rust, emulated or in 32-bit mode |
-| macOS, and Windows on ARM | it compiles, but nobody has run it there yet |
+| Windows and Linux on 64-bit ARM | the tests in Rust and Python, on GitHub before each release |
+| macOS | it compiles, but nobody has run it there yet |
 
 ## Under the hood 🔬
 
@@ -629,8 +631,8 @@ pre-commit install
 [podman](https://podman.io). `tools/wheels.py` makes the package for users, with both builds in it. With
 `SORREL_BUILD=x86-64` before Python starts, you get the slower one on any processor.
 
-A tag such as `v0.1.0` starts `.github/workflows/release.yml`. It builds and tests the package on Linux,
-Windows and macOS, and makes a draft of a release with the files.
+A tag such as `v0.1.0` starts `.github/workflows/release.yml`. It builds and tests the package on Linux
+and Windows, and makes a draft of a release with the files.
 
 The rest of this part shows the usual changes, one by one.
 

@@ -1,4 +1,4 @@
-# Builds the package for every platform and runs the tests there with it. For a tag it also makes a draft of a
+# Builds the package for Linux and Windows and runs the tests there with it. For a tag it also makes a draft of a
 # release, with these files.
 name: Release
 on:
@@ -18,8 +18,6 @@ jobs:
           - { on: ubuntu-22.04-arm, builds: "" }
           - { on: windows-latest, builds: "x86-64 x86-64-v3" }
           - { on: windows-11-arm, builds: "" }
-          - { on: macos-15-intel, builds: "x86-64 x86-64-v3" }
-          - { on: macos-latest, builds: "" }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 90
     defaults:
