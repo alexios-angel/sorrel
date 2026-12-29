@@ -65,7 +65,8 @@ pub fn real_roots(
 }
 
 /// Makes the interval around a root shorter, step by step, until it is shorter than `eps`, but takes at most
-/// so many steps. There has to be exactly one root in the interval, and 0 must not be between its ends.
+/// so many steps. There has to be exactly one root inside, and 0 must not be. An end may be a root, too, which
+/// doesn't count.
 ///
 /// ```
 /// use sorrel_base::Limits;
@@ -431,6 +432,9 @@ impl Work<'_> {
         steps: Option<usize>,
     ) -> Result<Interval> {
         let mut piece = self.between(f, s, t)?;
+        // If `t` is a root, that is x = 0 here. The next step would take it for the one inside.
+        let zeros = piece.f.iter().take_while(|c| c.is_zero()).count();
+        piece.f.drain(..zeros);
         if changes(&piece.f) != 1 && !piece.is_point() {
             let text = format!("there should be exactly one root in ({s}, {t}) interval");
             return Err(Error::invalid(text));

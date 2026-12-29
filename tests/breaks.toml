@@ -1186,3 +1186,31 @@ file = "crates/sorrel-factor/src/real_roots.rs"
 old = "piece.a = &piece.a << bits;"
 new = "piece.a = &piece.a << 0;"
 test = "-p sorrel-factor --lib --test real_roots"
+
+[[mistake]]
+why = "an end that is a root is taken for the root inside an interval"
+file = "crates/sorrel-factor/src/real_roots.rs"
+old = "        piece.f.drain(..zeros);\n"
+new = "        piece.f.drain(..zeros.min(0));\n"
+test = "-p sorrel-factor --test real_roots"
+
+[[mistake]]
+why = "the ends of the range for real roots are swapped"
+file = "crates/sorrel-py/src/one_variable.rs"
+old = "let (inf, sup) = (fraction(inf)?, fraction(sup)?);"
+new = "let (inf, sup) = (fraction(sup)?, fraction(inf)?);"
+test = "pytest tests/test_polynomials.py"
+
+[[mistake]]
+why = "a divided polynomial isn't multiplied so that the division works out"
+file = "crates/sorrel-py/src/several.rs"
+old = "true => a.ring.pseudo_div_rem(&a.value, b, place, limits),"
+new = "true => a.ring.div_rem_partly(&a.value, b, place, limits),"
+test = "pytest tests/test_several.py"
+
+[[mistake]]
+why = "terms with different powers of the second generator are put together"
+file = "crates/sorrel-py/src/poly.rs"
+old = "a[..given] == b[..given]"
+new = "a[..1] == b[..1]"
+test = "pytest tests/test_formulas.py"

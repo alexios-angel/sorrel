@@ -1,8 +1,11 @@
 """Polynomials, next to the plainest code that can compute with them."""
 
 import random
+from collections import Counter
 from fractions import Fraction
-from itertools import product
+from functools import reduce
+from itertools import pairwise, product
+from math import prod
 
 import pytest
 from sorrel import GF, QQ, ZZ, Unsupported, Zmod
@@ -152,6 +155,94 @@ def test_irreducible_polynomials():
     # The numbers whose binary digits are such polynomials: OEIS A014580.
     assert found == [2, 3, 7, 11, 13, 19, 25, 31, 37, 41, 47, 55, 59, 61]
     assert (x**8 + x**4 + x**3 + x + 1).is_irreducible()
+
+
+def small(draw, degree, base=QQ):
+    """A polynomial of this degree with short coefficients."""
+    numbers = [draw.choice([-3, -2, -1, 1, 2, 5]) for _ in range(degree + 1)]
+    below = [draw.randint(1, 3) if base == QQ else 1 for _ in numbers]
+    return base["x"]([Fraction(a, b) for a, b in zip(numbers, below, strict=True)])
+
+
+def test_a_polynomial_of_a_polynomial():
+    draw = random.Random(41)
+    for _ in range(25):
+        f = small(draw, draw.randint(2, 3))(small(draw, draw.randint(2, 4)))
+        parts = f.decompose()
+        assert len(parts) > 1
+        assert all(g.degree() > 1 for g in parts)
+        assert reduce(lambda f, g: f(g), parts) == f
+    assert (ZZ["x"].gen() ** 2 + 1).decompose() == [ZZ["x"]([1, 0, 1])]
+
+
+def test_quotients_in_the_place_of_the_variable():
+    draw = random.Random(42)
+    for base, other in [(ZZ, ZZ), (QQ, QQ), (ZZ, QQ), (QQ, ZZ)]:
+        for _ in range(10):
+            f, p, q = small(draw, 4, base), small(draw, 2, other), small(draw, 1, other)
+            g = f.transform(p, q)
+            assert all(g(a) == q(a) ** 4 * f(QQ(p(a)) / q(a)) for a in range(-5, 6) if q(a))
+
+
+def test_the_inverse_of_a_power_series():
+    draw = random.Random(43)
+    for base in [ZZ, QQ, GF(7), GF(PRIME)]:
+        for n in [1, 2, 7, 40]:
+            f = base["x"]([1, *(draw.randint(-9, 9) for _ in range(12))])
+            rest = f * f.revert(n) - 1
+            assert f.revert(n).degree() < n
+            assert not rest or min(i for i, c in enumerate(rest.coefficients()) if c) >= n
+
+
+def test_factors_of_a_factorial():
+    x = QQ["x"].gen()
+    draw = random.Random(44)
+    for _ in range(15):
+        f = prod(((x + draw.randint(-4, 4)) for _ in range(6)), start=QQ["x"](QQ(5, 2)))
+        factors = f.gff_list()
+        assert prod(g(x - i) for g, k in factors for i in range(k)) * f.LC() == f
+
+
+def changes(polynomials, at):
+    """How often the values of these polynomials change their sign."""
+    values = [v for f in polynomials if (v := f(at))]
+    return sum(a * b < 0 for a, b in pairwise(values))
+
+
+def test_real_roots():
+    x = QQ["x"].gen()
+    draw = random.Random(45)
+    for _ in range(25):
+        roots = Counter(Fraction(draw.randint(-9, 9), draw.randint(1, 4)) for _ in range(5))
+        f = prod(((x - a) ** k for a, k in roots.items()), start=(3 * x**2 + 1) / 7)
+        found = f.intervals(eps=Fraction(1, 50), sup=2)
+        expected = sorted((a, k) for a, k in roots.items() if a <= 2)
+        assert [k for _, k in found] == [k for _, k in expected]
+        assert all(
+            s <= a <= t < s + QQ(1, 50) for ((s, t), _), (a, _) in zip(found, expected, strict=True)
+        )
+        assert f.count_roots() == len(roots)
+        assert f.count_roots(inf=-3) == sum(a >= -3 for a in roots)
+        assert f.count_roots(sup=1) == sum(a <= 1 for a in roots)
+        assert changes(f.sturm(), -100) - changes(f.sturm(), 100) == len(roots)
+
+
+def test_the_length_of_an_interval_may_be_rounded():
+    f = QQ["x"]([-2, 0, 1])
+    ((s, t), _) = f.intervals(eps=1e-9, inf=0)[0]
+    assert s**2 < 2 < t**2
+    assert t - s < Fraction(1, 10**9)
+    assert f.refine_root(1, 2, eps=0.5) == f.refine_root(1, 2, eps=Fraction(1, 2))
+    with pytest.raises(TypeError, match=r"QQ\(1, 2\)"):
+        f.intervals(inf=0.5)
+
+
+@pytest.mark.parametrize("base", [GF(7), GF(9), Zmod(12)], ids=str)
+def test_real_numbers_are_only_for_ordered_rings(base):
+    f = base["x"]([1, 0, 1])
+    for work in [f.intervals, f.count_roots, lambda: f.refine_root(0, 1), f.sturm, f.gff_list]:
+        with pytest.raises(Unsupported, match="not supported: "):
+            work()
 
 
 def test_what_is_missing_is_refused_by_name():

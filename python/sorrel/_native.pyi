@@ -30,6 +30,7 @@ __all__ = [
     "Unproven",
     "Unsupported",
     "Zmod",
+    "as_dense",
     "best_build",
     "build",
     "call_function",
@@ -69,6 +70,7 @@ __all__ = [
     "pi",
     "polynomial_expression",
     "polynomial_ring",
+    "polynomial_terms",
     "prevprime",
     "prime",
     "primefactors",
@@ -84,6 +86,7 @@ __all__ = [
     "solve_congruence",
     "sqrt_mod",
     "totient",
+    "truncated",
     "with_places",
 ]
 
@@ -223,6 +226,32 @@ class Polynomial(Element):
     def is_sqf(self, **limits: Unpack[_Limits]) -> bool: ...
     def roots(self, **limits: Unpack[_Limits]) -> dict[Any, int]: ...
     def is_cyclotomic(self, **limits: Unpack[_Limits]) -> bool: ...
+    def decompose(self, **limits: Unpack[_Limits]) -> list[Polynomial]: ...
+    def sturm(self, **limits: Unpack[_Limits]) -> list[Polynomial]: ...
+    def gff_list(self, **limits: Unpack[_Limits]) -> list[tuple[Polynomial, int]]: ...
+    def transform(self, p: _Number, q: _Number, **limits: Unpack[_Limits]) -> Polynomial: ...
+    def revert(self, n: int, **limits: Unpack[_Limits]) -> Polynomial: ...
+    def intervals(
+        self,
+        eps: _Number | float | None = None,
+        inf: _Number | None = None,
+        sup: _Number | None = None,
+        **limits: Unpack[_Limits],
+    ) -> list[tuple[tuple[Any, Any], int]]: ...
+    def refine_root(
+        self,
+        s: _Number,
+        t: _Number,
+        eps: _Number | float | None = None,
+        steps: int | None = None,
+        **limits: Unpack[_Limits],
+    ) -> tuple[Any, Any]: ...
+    def count_roots(
+        self,
+        inf: _Number | None = None,
+        sup: _Number | None = None,
+        **limits: Unpack[_Limits],
+    ) -> int: ...
     def monic(self) -> Polynomial: ...
     def primitive(self) -> tuple[Any, Polynomial]: ...
     def values(self, points: Iterable[_Number], **limits: Unpack[_Limits]) -> list[Any]: ...
@@ -265,6 +294,15 @@ class MPolynomial(Element):
     def div(
         self, divisors: _Number | Sequence[_Number], **limits: Unpack[_Limits]
     ) -> tuple[Any, MPolynomial]: ...
+    def div_in(
+        self, divisor: _Number, x: _Variable | None = None, **limits: Unpack[_Limits]
+    ) -> tuple[MPolynomial, MPolynomial]: ...
+    def pdiv(
+        self, divisor: _Number, x: _Variable | None = None, **limits: Unpack[_Limits]
+    ) -> tuple[MPolynomial, MPolynomial]: ...
+    def dispersionset(
+        self, g: _Number | None = None, x: _Variable | None = None, **limits: Unpack[_Limits]
+    ) -> set[int]: ...
     def gcd(self, other: _Number, **limits: Unpack[_Limits]) -> MPolynomial: ...
     def cofactors(
         self, other: _Number, **limits: Unpack[_Limits]
@@ -610,6 +648,11 @@ def read_polynomials(
 def polynomial_expression(
     f: Any, gens: tuple[Any, ...], given: int, **limits: Unpack[_Limits]
 ) -> Any: ...
+def truncated(f: Any, p: _Number) -> Any: ...
+def polynomial_terms(
+    f: Any, gens: tuple[Any, ...], given: int
+) -> list[tuple[tuple[int, ...], Any]]: ...
+def as_dense(f: Any) -> Any: ...
 def polynomial_ring(base: Ring, gens: tuple[Any, ...]) -> Ring: ...
 def with_places(f: Any, places: Iterable[int | None], ring: Ring) -> Any: ...
 def factor_lists(

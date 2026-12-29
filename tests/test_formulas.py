@@ -20,9 +20,12 @@ from sorrel import (
     symbols,
 )
 from sorrel._native import (
+    as_dense,
     polynomial_expression,
     polynomial_ring,
+    polynomial_terms,
     read_polynomials,
+    truncated,
     with_places,
 )
 
@@ -99,9 +102,40 @@ def test_formulas_become_polynomials_and_come_back():
     assert p.ring == q.ring == polynomial_ring(QQ, (x, f(y)))
     assert polynomial_expression(p, gens, 1) == x**2 * f(y) / 2 + 3
     gens, (p,) = read_polynomials([(x + 1) ** 3], ())
-    assert (gens, p.ring) == ((x,), ZZ["x"])
+    assert (gens, p.ring) == ((x,), ZZ["x",])
     assert polynomial_expression(p, gens, 1) == expand((x + 1) ** 3)
     assert polynomial_expression(GF(7)["x"]([6, 3]), (x,), 1) == 3 * x - 1
+
+
+def test_terms_with_formulas_as_coefficients():
+    e = x**2 * y * z + 3 * x**2 * y - x**2 * z + QQ(1, 2)
+    gens, (f,) = read_polynomials([e], (x, y))
+    assert gens == (x, y, z)
+    assert polynomial_terms(f, gens, 2) == [((2, 1), z + 3), ((2, 0), -z), ((0, 0), QQ(1, 2))]
+    assert polynomial_terms(f, gens, 1) == [((2,), y * z + 3 * y - z), ((0,), QQ(1, 2))]
+    assert len(polynomial_terms(f, gens, 3)) == 4
+    assert polynomial_terms(f - f, gens, 2) == []
+    assert polynomial_terms(GF(7)["x",]({(1,): 6}), (x,), 1) == [((1,), -1)]
+
+
+def test_lists_of_coefficients():
+    f = ZZ["x",]({(3,): 2, (0,): 1})
+    assert as_dense(f) == ZZ["x"]([1, 0, 0, 2])
+    assert as_dense(as_dense(f)) == as_dense(f)
+    with pytest.raises(ValueError, match="2 variables"):
+        as_dense(ZZ["x", "y"].gens()[0])
+
+
+def test_coefficients_near_zero():
+    ring = ZZ["x",]
+    f = ring({(i,): i - 9 for i in range(20)})
+    for p in [2, 5, 6, -6]:
+        numbers = {i: c for (i,), c in truncated(f, p).terms()}
+        for i in range(20):
+            assert (numbers.get(i, 0) - (i - 9)) % p == 0
+            assert -abs(p) < 2 * numbers.get(i, 0) <= abs(p)
+    with pytest.raises(Unsupported, match="trunc"):
+        truncated(QQ["x",]({(0,): 1}), 5)
 
 
 def test_variables_are_told_apart_by_their_place():

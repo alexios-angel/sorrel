@@ -125,6 +125,7 @@ pub fn order_name(order: Order) -> &'static str {
 }
 
 /// A number without its ring.
+#[derive(Clone)]
 pub enum Plain {
     Integer(Integer),
     Fraction(Fraction),

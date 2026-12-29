@@ -117,6 +117,16 @@ def test_what_is_missing_is_refused_by_name(work, what):
         work()
 
 
+def test_other_objects_are_asked_for_their_answer():
+    names = ["radd", "rsub", "rmul", "rtruediv", "rpow", "rmod", "rfloordiv", "eq"]
+    answer = {f"__{name}__": lambda self, other: ("asked", other) for name in names}
+    other = type("Foreign", (), answer)()
+    for a in [x, x + 1, ZZ(3), QQ(1, 2)]:
+        answers = [a + other, a - other, a * other, a / other, a**other, a % other, a // other]
+        assert answers == [("asked", a)] * 7
+        assert (a == other) == ("asked", a)
+
+
 def test_roots_of_numbers():
     assert ZZ(2) ** QQ(1, 2) == sqrt(2)
     assert (ZZ(8) ** QQ(1, 3), QQ(4, 9) ** QQ(-1, 2), ZZ(-4) ** QQ(1, 2)) == (2, QQ(3, 2), 2 * I)

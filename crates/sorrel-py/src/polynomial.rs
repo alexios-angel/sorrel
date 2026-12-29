@@ -5,6 +5,7 @@ use crate::element::{Answer, PyElement, read_value, with_value, wrap};
 use crate::errors::Failure;
 use crate::factor::{self, Factors, PyFactorization};
 use crate::numbers::write_integer;
+use crate::one_variable;
 use crate::operators::{move_together, ring_of};
 use crate::ring::{element, elements};
 use crate::rings::{Element, Listed, Value, Variables, each, each_poly};
@@ -508,6 +509,144 @@ impl PyPolynomial {
         with_poly!(value(own), f => {
             run(py, limits, |limits| Factors::is_cyclotomic(&*f.ring, &f.value, limits))
         })
+    }
+
+    /// Polynomials f1, f2, ... with f = f1(f2(...)), as many as there can be.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (x**4 + 2 * x**3 - x - 1).decompose()
+    /// [x**2 - x - 1, x**2 + x]
+    #[pyo3(signature = (**limits))]
+    fn decompose<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        one_variable::decompose(own.py(), value(own), read_limits(limits)?)
+    }
+
+    /// Sturm's chain. At two numbers, its values change their signs by as much more often at the first
+    /// one as there are real roots in between.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> (QQ["x"].gen()**3 - 2).sturm()
+    /// [x**3 - 2, 3*x**2, 2]
+    #[pyo3(signature = (**limits))]
+    fn sturm<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        one_variable::sturm(own.py(), value(own), read_limits(limits)?)
+    }
+
+    /// The factors g with their k, such that the polynomial is the product of all g(x) * g(x - 1) * ... with
+    /// k numbers each, and a number.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (x**5 + 2 * x**4 - x**3 - 2 * x**2).gff_list()
+    /// [(x, 1), (x + 2, 4)]
+    #[pyo3(signature = (**limits))]
+    fn gff_list<'py>(
+        own: &Bound<'py, Self>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        one_variable::gff_list(own.py(), value(own), read_limits(limits)?)
+    }
+
+    /// q**n * f(p / q), where n is the degree of f.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x = ZZ["x"].gen()
+    /// >>> (x**2 - 2 * x + 1).transform(x + 1, x - 1)
+    /// 4
+    #[pyo3(signature = (p, q, **limits))]
+    fn transform<'py>(
+        own: &Bound<'py, Self>,
+        p: &Bound<'py, PyAny>,
+        q: &Bound<'py, PyAny>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        let [p, q] = move_together(&read_value(p)?, &read_value(q)?)?;
+        let ring = common(&ring_of(value(own)), &ring_of(&p)).map_err(Failure)?;
+        with_poly!(&convert(value(own), &ring).map_err(Failure)?, f => {
+            let [p, q] = [f.ring.take(&p).map_err(Failure)?, f.ring.take(&q).map_err(Failure)?];
+            wrap(py, f.with(run(py, limits, |limits| f.ring.transform(&f.value, &p, &q, limits))?))
+        })
+    }
+
+    /// The polynomial g of a degree below n for which f * g - 1 is a multiple of x**n.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> (1 - ZZ["x"].gen()).revert(4)
+    /// x**3 + x**2 + x + 1
+    #[pyo3(signature = (n, **limits))]
+    fn revert<'py>(
+        own: &Bound<'py, Self>,
+        n: usize,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> Answer<'py> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        with_poly!(value(own), f => {
+            wrap(py, f.with(run(py, limits, |limits| f.ring.inverse_series(&f.value, n, limits))?))
+        })
+    }
+
+    /// Where the real roots are: for each one an interval that no other root is in, and how often the root
+    /// comes. If a root is known exactly, both ends are the same.
+    ///
+    /// With `eps`, every interval is shorter than that. Roots below `inf` and above `sup` are left out.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> x = QQ["x"].gen()
+    /// >>> ((x**2 - 3) * (x + 1)**2).intervals()
+    /// [((-2, -1), 1), ((-1, -1), 2), ((1, 2), 1)]
+    /// >>> (x**2 - 3).intervals(eps=QQ(1, 100), inf=0)
+    /// [((QQ(19, 11), QQ(26, 15)), 1)]
+    #[pyo3(signature = (eps=None, inf=None, sup=None, **limits))]
+    fn intervals<'py>(
+        own: &Bound<'py, Self>,
+        eps: Option<&Bound<'py, PyAny>>,
+        inf: Option<&Bound<'py, PyAny>>,
+        sup: Option<&Bound<'py, PyAny>>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        one_variable::intervals(own.py(), value(own), [eps, inf, sup], read_limits(limits)?)
+    }
+
+    /// A shorter interval around the only root between s and t. It is shorter than `eps`, or the result of
+    /// so many `steps`.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> (QQ["x"].gen()**2 - 3).refine_root(1, 2, eps=QQ(1, 100))
+    /// (QQ(19, 11), QQ(26, 15))
+    #[pyo3(signature = (s, t, eps=None, steps=None, **limits))]
+    fn refine_root<'py>(
+        own: &Bound<'py, Self>,
+        s: &Bound<'py, PyAny>,
+        t: &Bound<'py, PyAny>,
+        eps: Option<&Bound<'py, PyAny>>,
+        steps: Option<usize>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        one_variable::refined(own.py(), value(own), [s, t], eps, steps, read_limits(limits)?)
+    }
+
+    /// How many different real roots there are from `inf` to `sup`, with both of them.
+    ///
+    /// >>> from sorrel import QQ
+    /// >>> f = QQ["x"].gen()**4 - 4
+    /// >>> f.count_roots(), f.count_roots(inf=0)
+    /// (2, 1)
+    #[pyo3(signature = (inf=None, sup=None, **limits))]
+    fn count_roots(
+        own: &Bound<'_, Self>,
+        inf: Option<&Bound<'_, PyAny>>,
+        sup: Option<&Bound<'_, PyAny>>,
+        limits: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<usize> {
+        one_variable::count_roots(own.py(), value(own), inf, sup, read_limits(limits)?)
     }
 
     /// The polynomial divided by its leading coefficient.

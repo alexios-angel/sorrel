@@ -1,22 +1,23 @@
 //! What polynomials in several variables can do besides the operators.
 
-use crate::convert::{Convert, Numbers, common, convert, with_quotients};
+use crate::convert::{Convert, Numbers, Plain, common, convert, with_quotients};
 use crate::element::{Answer, PyElement, read_value, whole_argument, wrap};
 use crate::errors::Failure;
 use crate::factor::PyFactorization;
+use crate::numbers::write_integer;
 use crate::operators::{integer, move_together, ring_of};
 use crate::ring::{PyRing, element};
 use crate::rings::{AnyRing, Element, Listed, Value, Variables, each, each_poly, each_several};
 use crate::work::{read_limits, run};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyIterator, PyList, PyString, PyTuple};
+use pyo3::types::{PyDict, PyIterator, PyList, PySet, PyString, PyTuple};
 use sorrel_base::{Error, Limits, Result};
 use sorrel_finite::{ExtensionField, SmallField};
-use sorrel_int::Integer;
+use sorrel_int::{Fraction, Integer};
 use sorrel_mpoly::{Factorization, MPoly, MPolyRing, Multivariate};
 use sorrel_ring::{
-    Integers, LongPrimeField, LongResiduesModN, PrimeField, Rationals, ResiduesModN, Ring,
+    Integers, LongPrimeField, LongResiduesModN, PrimeField, Rationals, ResiduesModN, Ring, ZZ,
 };
 use std::sync::Arc;
 
@@ -736,6 +737,63 @@ impl PyMPolynomial {
         })
     }
 
+    /// Quotient and rest as polynomials in `x`, with everything else in the coefficients. Without `x` it is
+    /// the first variable. The division goes on for as long as the highest coefficient can be divided.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (x**2 * y + 1).div_in(x + y), (x**2 + 1).div_in(2 * x - 4)
+    /// ((x*y - y**2, y**3 + 1), (0, x**2 + 1))
+    #[pyo3(signature = (divisor, x=None, **limits))]
+    fn div_in<'py>(
+        own: &Bound<'py, Self>,
+        divisor: &Bound<'py, PyAny>,
+        x: Option<&Bound<'py, PyAny>>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+        divided(own, divisor, x, limits, false)
+    }
+
+    /// Quotient and rest of the polynomial times c**(a - b + 1), where c is the highest coefficient of the
+    /// divisor and a and b are the degrees in `x`. This division always works.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> (x**2 + 1).pdiv(2 * x - 4), (x**2 + 1).pdiv(x * y + 1)
+    /// ((2*x + 4, 20), (x*y - 1, y**2 + 1))
+    #[pyo3(signature = (divisor, x=None, **limits))]
+    fn pdiv<'py>(
+        own: &Bound<'py, Self>,
+        divisor: &Bound<'py, PyAny>,
+        x: Option<&Bound<'py, PyAny>>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+        divided(own, divisor, x, limits, true)
+    }
+
+    /// The whole numbers a from 0 up for which f and g(x + a) have a common factor with `x` in it. Without
+    /// `g` it is about f itself, and without `x` about the first variable.
+    ///
+    /// >>> from sorrel import ZZ
+    /// >>> x, y = ZZ["x", "y"].gens()
+    /// >>> sorted(((x + y) * (x + y + 3)).dispersionset())
+    /// [0, 3]
+    #[pyo3(signature = (g=None, x=None, **limits))]
+    fn dispersionset<'py>(
+        own: &Bound<'py, Self>,
+        g: Option<&Bound<'py, PyAny>>,
+        x: Option<&Bound<'py, PyAny>>,
+        limits: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PySet>> {
+        let (py, limits) = (own.py(), read_limits(limits)?);
+        let [f, g] = both(own, g.unwrap_or(own.as_any()))?;
+        let (f, g) = (with_integers(&f)?, with_integers(&g)?);
+        let place = place(&*f.ring, f.ring.variables(), x)?;
+        let work = |limits: &Limits| f.ring.dispersions(&f.value, &g.value, place, limits);
+        let shifts = run(py, limits, work)?;
+        PySet::new(py, shifts.iter().map(|a| write_integer(py, a)).collect::<PyResult<Vec<_>>>()?)
+    }
+
     /// The greatest common divisor. Over a field its leading coefficient is 1, over ZZ it is positive.
     ///
     /// >>> from sorrel import ZZ
@@ -1179,6 +1237,42 @@ fn split_in<'py>(
         let parts = run(py, limits, |limits| Factors::primitive_in(&f.ring, &f.value, place, limits))?;
         wrap(py, f.with(parts[part].clone()))
     })
+}
+
+/// Quotient and rest with respect to one variable. With `is_pseudo`, the polynomial is multiplied first, so
+/// that all coefficients can be divided.
+fn divided<'py>(
+    own: &Bound<'py, PyMPolynomial>,
+    divisor: &Bound<'py, PyAny>,
+    x: Option<&Bound<'py, PyAny>>,
+    limits: Option<&Bound<'py, PyDict>>,
+    is_pseudo: bool,
+) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+    let (py, [a, b], limits) = (own.py(), both(own, divisor)?, read_limits(limits)?);
+    with_several!(&a, a => {
+        let (place, b) = (place(&*a.ring, a.ring.variables(), x)?, same(a, &b));
+        let (quotient, rest) = run(py, limits, |limits| match is_pseudo {
+            true => a.ring.pseudo_div_rem(&a.value, b, place, limits),
+            false => a.ring.div_rem_partly(&a.value, b, place, limits),
+        })?;
+        Ok((wrap(py, a.with(quotient))?, wrap(py, a.with(rest))?))
+    })
+}
+
+/// The polynomial times a number that makes all coefficients integers.
+fn with_integers(f: &Value) -> PyResult<Element<MPolyRing<Integers>>> {
+    match f {
+        Value::IntegerSeveral(f) => Ok(f.clone()),
+        Value::RationalSeveral(f) => {
+            let names = f.ring.variables();
+            let ring = MPolyRing::new(ZZ, names, f.ring.order()).map_err(Failure)?;
+            let (_, whole) = f.ring.primitive_part(&f.value);
+            let number = |c: &Fraction| ZZ.accept(&Plain::Fraction(c.clone()));
+            let value = ring.convert(&f.ring, &whole, number).map_err(Failure)?;
+            Ok(Element { ring: Arc::new(ring), value })
+        }
+        _ => with_several!(f, f => Err(Failure(refusal(&f.ring, "dispersions")).into())),
+    }
 }
 
 /// The polynomial with numbers in the places of some variables, which are gone then.

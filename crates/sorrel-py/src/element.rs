@@ -85,17 +85,17 @@ pub fn whole_argument(object: &Bound<'_, PyAny>) -> PyResult<Integer> {
     }
 }
 
-/// A power, or `NotImplemented` when the exponent is an expression, which knows better what to do.
+/// A power, or `NotImplemented` when the exponent is an expression or something else that may know what to do.
 fn power_of<'py>(base: &Value, exponent: &Bound<'py, PyAny>) -> Answer<'py> {
     let py = exponent.py();
-    if exponent.is_instance_of::<PyExpr>() {
-        return Ok(py.NotImplemented().into_bound(py));
-    }
     let fraction = |value: &Value| match value {
         Value::Rationals(x) if x.value.to_integer().is_none() => Ok(Some(x.value.clone())),
         _ => Ok(None),
     };
-    let Some(fraction) = with_value(exponent, fraction)?.flatten() else {
+    let Some(fraction) = with_value(exponent, fraction)? else {
+        return Ok(py.NotImplemented().into_bound(py));
+    };
+    let Some(fraction) = fraction else {
         return wrap(py, operators::power(py, base, &whole_argument(exponent)?)?);
     };
     match to_expression(base) {
